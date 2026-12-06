@@ -164,7 +164,8 @@ def select_next(model, select_strategy, allow_revote, N, pool, X, rng):
 
 
 def run_simulation(make_model, X, vote_counts, X_eval, y_eval, select_strategy, allow_revote,
-                   seed, start_size, N, budget, votes_per_segment=1, start_votes=1):
+                   seed, start_size, N, budget, votes_per_segment=1, start_votes=1,
+                   N_late=None, X_test=None, y_test=None):
     """Simulate one annotation session and score the model after every round.
 
     Round 0 reveals votes for random segments. Every later round chooses N
@@ -175,6 +176,11 @@ def run_simulation(make_model, X, vote_counts, X_eval, y_eval, select_strategy, 
     X_eval, y_eval: features and vote shares to score on. They are only used
         for the reported scores, never for choosing segments.
     select_strategy, allow_revote, N: see select_next.
+    N_late: segments to choose per round once the votes used reach the number
+        of segments in the pool (one vote per segment on average). None keeps N.
+    X_test, y_test: optional second set to score on, such as the real test
+        set. Its scores go in the columns test_kl and test_macro_f1. Like the
+        evaluation set, it is never used for choosing segments.
     seed: sets the starting segments, the vote order, the random choices and
         the model. Runs with the same seed start from the same segments and
         votes, whatever their strategy.
@@ -185,7 +191,8 @@ def run_simulation(make_model, X, vote_counts, X_eval, y_eval, select_strategy, 
         budget in the last round.
 
     Stops when the budget is spent or no segment can be chosen. Returns one
-    row per round.
+    row per round, with never_seen = share of the pool's segments with no
+    revealed vote yet.
     """
     # Separate generators, so a strategy's random numbers cannot change the starting set
     start_rng = np.random.default_rng([seed, 1])
@@ -201,19 +208,25 @@ def run_simulation(make_model, X, vote_counts, X_eval, y_eval, select_strategy, 
         # Train on the revealed votes only, then score
         segments, shares = pool.soft_labels()
         model = make_model(seed).fit(X.iloc[segments], shares)
-        rows.append({
+        row = {
             "strategy": select_strategy, "allow_revote": allow_revote, "seed": seed, "round": len(rows),
             "votes_used": pool.votes_used, "labeled_segments": len(segments),
+            "never_seen": 1 - len(segments) / len(X),
             "chosen": len(chosen), "relabeled": n_relabeled,
             **evaluate(y_eval, model.predict_proba(X_eval)),
-        })
+        }
+        if X_test is not None:
+            row.update({f"test_{name}": score
+                        for name, score in evaluate(y_test, model.predict_proba(X_test)).items()})
+        rows.append(row)
 
         # Choose the next segments, without spending more than the budget
         votes_left = budget - pool.votes_used
         n_affordable = votes_left if votes_per_segment is None else votes_left // votes_per_segment
         if n_affordable <= 0:
             break
-        chosen = select_next(model, select_strategy, allow_revote, min(N, n_affordable), pool, X, select_rng)
+        n_picks = N if N_late is None or pool.votes_used < len(X) else N_late
+        chosen = select_next(model, select_strategy, allow_revote, min(n_picks, n_affordable), pool, X, select_rng)
         if len(chosen) == 0:
             break
         n_relabeled = int((pool.n_revealed[chosen] > 0).sum())
