@@ -135,7 +135,39 @@ def _rows(X, positions):
     return X.iloc[positions] if hasattr(X, "iloc") else X[positions]
 
 
-def out_of_sample_proba(new_model, X, pool, targets, n_folds, rng, groups=None):
+def training_labels(counts, segment_weight="none", smooth_alpha=0):
+    """Labels and weights to train on, from the revealed votes of the labeled segments.
+
+    counts: (n_segments, K) revealed votes, at least one per segment.
+    segment_weight: how much a segment counts in training, given its n revealed
+        votes: "none" (all the same), "count" (n) or "sqrt" (square root of n).
+        Weights are scaled to a mean of 1, so regularization stays comparable.
+    smooth_alpha: mix every label with the average label, as if the segment had
+        alpha extra average votes: (counts + alpha * average) / (n + alpha).
+        The average is over these segments' revealed votes only. 0 = off.
+
+    Returns vote shares and weights (None when all segments count the same).
+    """
+    counts = np.asarray(counts, dtype=float)
+    n = counts.sum(axis=1, keepdims=True)
+    shares = counts / n
+    if smooth_alpha:
+        shares = (counts + smooth_alpha * shares.mean(axis=0)) / (n + smooth_alpha)
+    if segment_weight == "none":
+        return shares, None
+    if segment_weight not in ("count", "sqrt"):
+        raise ValueError(f"Unknown segment_weight {segment_weight!r}. Choose none, count or sqrt.")
+    weights = n[:, 0] if segment_weight == "count" else np.sqrt(n[:, 0])
+    return shares, weights / weights.mean()
+
+
+def fit_on_votes(model, X, counts, segment_weight="none", smooth_alpha=0):
+    """Fit a model on revealed votes, with the options of training_labels."""
+    shares, weights = training_labels(counts, segment_weight, smooth_alpha)
+    return model.fit(X, shares) if weights is None else model.fit(X, shares, sample_weight=weights)
+
+
+def out_of_sample_proba(new_model, X, pool, targets, n_folds, rng, groups=None, label_options=None):
     """Predict labeled segments with models that never saw them.
 
     The labeled segments are split into n_folds folds; each fold is predicted
@@ -146,10 +178,12 @@ def out_of_sample_proba(new_model, X, pool, targets, n_folds, rng, groups=None):
     new_model: function with no arguments that returns a new, unfitted model.
     targets: labeled segments to predict (row positions in the pool).
     rng: numpy random generator for the fold split.
+    label_options: options of training_labels, the same as for the main model.
 
     Returns predictions for targets, in the same order.
     """
-    segments, shares = pool.soft_labels()
+    segments = pool.labeled()
+    counts = pool.revealed_counts[segments]
     if groups is None:
         fold = rng.permutation(len(segments)) % n_folds
     else:
@@ -162,7 +196,7 @@ def out_of_sample_proba(new_model, X, pool, targets, n_folds, rng, groups=None):
         held_out = fold_of_target == f
         if not held_out.any():
             continue
-        model = new_model().fit(_rows(X, segments[fold != f]), shares[fold != f])
+        model = fit_on_votes(new_model(), _rows(X, segments[fold != f]), counts[fold != f], **(label_options or {}))
         fold_proba = model.predict_proba(_rows(X, targets[held_out]))
         if proba is None:
             proba = np.empty((len(targets), fold_proba.shape[1]))
@@ -170,7 +204,8 @@ def out_of_sample_proba(new_model, X, pool, targets, n_folds, rng, groups=None):
     return proba
 
 
-def candidate_proba(model, pool, X, candidates, new_model=None, oos_folds=None, oos_rng=None, groups=None):
+def candidate_proba(model, pool, X, candidates, new_model=None, oos_folds=None, oos_rng=None, groups=None,
+                    label_options=None):
     """Predictions for the candidates that the strategies score.
 
     New candidates are predicted by model (trained on all labeled segments).
@@ -182,16 +217,17 @@ def candidate_proba(model, pool, X, candidates, new_model=None, oos_folds=None, 
     labeled = pool.n_revealed[candidates] > 0
     if oos_folds and labeled.any():
         proba = proba.copy()
-        proba[labeled] = out_of_sample_proba(new_model, X, pool, candidates[labeled], oos_folds, oos_rng, groups)
+        proba[labeled] = out_of_sample_proba(new_model, X, pool, candidates[labeled], oos_folds, oos_rng, groups,
+                                             label_options)
     return proba
 
 
 def select_next(model, select_strategy, allow_revote, N, pool, X, rng,
-                new_model=None, oos_folds=None, oos_rng=None, groups=None):
+                new_model=None, oos_folds=None, oos_rng=None, groups=None, label_options=None):
     """Choose the next N segments to get votes for.
 
     model: fitted model with predict_proba (not used by the random strategy).
-    select_strategy: a name from STRATEGIES.
+    select_strategy: a name from STRATEGIES, LABEL_AWARE_STRATEGIES or BATCH_STRATEGIES.
     allow_revote: False = only segments with no revealed votes,
         True = also segments that already have votes but still hide some.
     N: number of segments to choose. Fewer are returned if fewer are left.
@@ -201,26 +237,32 @@ def select_next(model, select_strategy, allow_revote, N, pool, X, rng,
     new_model, oos_folds, oos_rng, groups: optional out-of-sample scoring of
         labeled candidates, see candidate_proba. oos_rng is separate from rng,
         so turning it on does not change the random choices.
+    label_options: options of training_labels for the out-of-sample models.
 
     Label-aware strategies (see LABEL_AWARE_STRATEGIES) also read the
     revealed votes of the candidates, never the hidden ones.
 
     Returns the chosen segments as row positions, highest score first.
     """
-    if select_strategy not in STRATEGIES and not is_label_aware(select_strategy):
+    if select_strategy not in [*STRATEGIES, *BATCH_STRATEGIES] and not is_label_aware(select_strategy):
         raise ValueError(f"Unknown strategy {select_strategy!r}. Choose from "
-                         f"{list(STRATEGIES) + LABEL_AWARE_STRATEGIES}.")
+                         f"{[*STRATEGIES, *LABEL_AWARE_STRATEGIES, *BATCH_STRATEGIES]}.")
     if oos_folds and (new_model is None or oos_rng is None):
         raise ValueError("Out-of-sample scoring needs new_model and oos_rng.")
     candidates = pool.candidates(allow_revote)
     if len(candidates) == 0:
         return candidates
 
-    oos = dict(new_model=new_model, oos_folds=oos_folds, oos_rng=oos_rng, groups=groups)
+    oos = dict(new_model=new_model, oos_folds=oos_folds, oos_rng=oos_rng, groups=groups,
+               label_options=label_options)
     if select_strategy == "lmu":
         proba = candidate_proba(model, pool, X, candidates, **oos)
         scores = lmu_score(proba, pool.revealed_counts[candidates])
         return _top(candidates, scores, N, rng)
+    if select_strategy in BATCH_STRATEGIES:
+        proba = candidate_proba(model, pool, X, candidates, **oos)
+        scale = label_uncertainty(pool.revealed_counts[candidates]) if select_strategy == "badge_lmu" else None
+        return candidates[badge_batch(proba, model.design_matrix(_rows(X, candidates)), N, rng, scale)]
     if is_label_aware(select_strategy):
         return _select_split(select_strategy, model, N, pool, X, candidates, rng, oos)
 
@@ -236,6 +278,52 @@ def _top(candidates, scores, N, rng):
     """The N candidates with the highest scores; ties are broken at random instead of by row position."""
     order = np.lexsort((rng.random(len(candidates)), -scores))
     return candidates[order[:N]]
+
+
+# BADGE (Ash et al. 2020): a batch that is both uncertain and diverse. It chooses the whole
+# batch together, so it cannot be a score per segment like the functions in STRATEGIES.
+#   badge      the original method
+#   badge_lmu  each segment's embedding is multiplied by its label uncertainty, so segments
+#              that already have votes shrink towards zero and are chosen less often
+BATCH_STRATEGIES = ["badge", "badge_lmu"]
+
+
+def badge_batch(proba, phi, N, rng, scale=None):
+    """Choose N rows with k-means++ seeding on gradient embeddings.
+
+    The embedding of a segment is (p - one-hot of its top class) times its
+    features phi: the change it would cause in the model if its top class were
+    the label. It is long for uncertain segments and points in different
+    directions for different kinds of segments. The first pick has the longest
+    embedding; every next pick is drawn with probability proportional to its
+    squared distance to the nearest pick so far.
+
+    proba: (n, K) predictions. phi: (n, d) design matrix of the model.
+    scale: optional factor per segment, multiplied into its embedding.
+
+    Returns row positions in the order they were chosen.
+    """
+    error = proba.copy()
+    error[np.arange(len(proba)), proba.argmax(axis=1)] -= 1
+    if scale is not None:
+        error = error * np.asarray(scale)[:, None]
+    # An embedding has K * d numbers, but distances only need dot products, and
+    # the dot product of two embeddings is (error_i . error_j) * (phi_i . phi_j)
+    squared_norm = (error ** 2).sum(axis=1) * (phi ** 2).sum(axis=1)
+    N = min(N, len(proba))
+    chosen = [int(squared_norm.argmax())]
+    distance = np.full(len(proba), np.inf)
+    while True:
+        last = chosen[-1]
+        to_last = squared_norm + squared_norm[last] - 2 * (error @ error[last]) * (phi @ phi[last])
+        distance = np.minimum(distance, np.clip(to_last, 0, None))
+        distance[chosen] = 0
+        if len(chosen) == N:
+            return np.array(chosen)
+        if distance.sum() == 0:  # only copies of chosen segments are left
+            rest = np.setdiff1d(np.arange(len(proba)), chosen)
+            return np.concatenate([chosen, rng.choice(rest, N - len(chosen), replace=False)])
+        chosen.append(int(rng.choice(len(proba), p=distance / distance.sum())))
 
 
 # Label-aware relabeling (Sheng et al. 2008, Lin et al. 2016)
@@ -313,7 +401,8 @@ def _select_split(name, model, N, pool, X, candidates, rng, oos):
 
 def run_simulation(make_model, X, vote_counts, X_eval, y_eval, select_strategy, allow_revote,
                    seed, start_size, N, budget, votes_per_segment=1, start_votes=1,
-                   N_late=None, X_test=None, y_test=None, oos_folds=None, groups=None, on_pick=None):
+                   N_late=None, X_test=None, y_test=None, oos_folds=None, groups=None, on_pick=None,
+                   start_draw=None, label_options=None):
     """Simulate one annotation session and score the model after every round.
 
     Round 0 reveals votes for random segments. Every later round chooses N
@@ -335,10 +424,17 @@ def run_simulation(make_model, X, vote_counts, X_eval, y_eval, select_strategy, 
     on_pick: optional function on_pick(round, model, pool, chosen), called
         after every choice and before the chosen votes are revealed, to study
         the picks. It must not change the pool. None does nothing.
+    label_options: how to turn votes into training labels and weights, e.g.
+        {"segment_weight": "count"} or {"smooth_alpha": 1}; see training_labels.
+        Used for the model and for the out-of-sample models. None = vote shares.
     seed: sets the starting segments, the vote order, the random choices and
         the model. Runs with the same seed start from the same segments and
         votes, whatever their strategy.
     start_size: number of random segments in round 0.
+    start_draw: draw this many random segments and start from the first
+        start_size of them. With the same seed and start_draw, a run with
+        fewer start segments then starts from a subset of a larger run's
+        segments, so the two are paired. None draws exactly start_size.
     budget: most votes to spend in total, including round 0.
     votes_per_segment, start_votes: votes revealed per chosen segment in later
         rounds and in round 0. None = all its votes, which can overshoot the
@@ -354,15 +450,17 @@ def run_simulation(make_model, X, vote_counts, X_eval, y_eval, select_strategy, 
     oos_rng = np.random.default_rng([seed, 4])  # only used for out-of-sample folds
 
     pool = VotePool(vote_counts, seed)
-    chosen = start_rng.choice(len(X), start_size, replace=False)
+    if start_draw is not None and start_draw < start_size:
+        raise ValueError("start_draw must be at least start_size.")
+    chosen = start_rng.choice(len(X), start_draw or start_size, replace=False)[:start_size]
     n_relabeled = 0
     pool.reveal(chosen, start_votes)
 
     rows = []
     while True:
         # Train on the revealed votes only, then score
-        segments, shares = pool.soft_labels()
-        model = make_model(seed).fit(X.iloc[segments], shares)
+        segments = pool.labeled()
+        model = fit_on_votes(make_model(seed), X.iloc[segments], pool.revealed_counts[segments], **(label_options or {}))
         row = {
             "strategy": select_strategy, "allow_revote": allow_revote, "seed": seed, "round": len(rows),
             "votes_used": pool.votes_used, "labeled_segments": len(segments),
@@ -382,7 +480,8 @@ def run_simulation(make_model, X, vote_counts, X_eval, y_eval, select_strategy, 
             break
         n_picks = N if N_late is None or pool.votes_used < len(X) else N_late
         chosen = select_next(model, select_strategy, allow_revote, min(n_picks, n_affordable), pool, X, select_rng,
-                             new_model=lambda: make_model(seed), oos_folds=oos_folds, oos_rng=oos_rng, groups=groups)
+                             new_model=lambda: make_model(seed), oos_folds=oos_folds, oos_rng=oos_rng, groups=groups,
+                             label_options=label_options)
         if len(chosen) == 0:
             break
         n_relabeled = int((pool.n_revealed[chosen] > 0).sum())

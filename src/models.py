@@ -9,12 +9,15 @@ from sklearn.preprocessing import SplineTransformer
 from .evaluation import CLASS_NAMES, RANDOM_STATE
 
 
-def expand_soft_labels(X, y):
+def expand_soft_labels(X, y, sample_weight=None):
     """Turn soft labels into weighted rows for classifiers that take one class per row.
 
     Each segment gets one row per class that received votes, weighted by that
     class's vote share, so every segment's weights add up to 1. Pass the result
     to fit(X_expanded, classes, sample_weight=weights).
+
+    sample_weight: optional weight per segment, multiplied into its rows, so a
+    segment's weights add up to its sample_weight instead of 1.
 
     Expand only after splitting into folds, so a segment's rows stay together.
 
@@ -25,7 +28,7 @@ def expand_soft_labels(X, y):
 
     rows = np.repeat(np.arange(n_segments), n_classes)
     classes = np.tile(np.arange(n_classes), n_segments)
-    weights = y.ravel()
+    weights = y.ravel() if sample_weight is None else (y * np.asarray(sample_weight)[:, None]).ravel()
 
     has_votes = weights > 0
     rows, classes, weights = rows[has_votes], classes[has_votes], weights[has_votes]
@@ -71,13 +74,18 @@ class SplineLogisticRegression:
         self.spline_is_fixed = True
         return self
 
-    def fit(self, X, y):
+    def fit(self, X, y, sample_weight=None):
         if not self.spline_is_fixed:
             self.spline = self._make_spline(X)
-        X_expanded, classes, weights = expand_soft_labels(self.spline.transform(X), y)
+        X_expanded, classes, weights = expand_soft_labels(self.spline.transform(X), y, sample_weight)
         self.model = LogisticRegression(C=self.C, max_iter=self.max_iter)
         self.model.fit(X_expanded, classes, sample_weight=weights)
         return self
+
+    def design_matrix(self, X):
+        """What the logistic regression sees: the spline features plus a column of ones for the intercept."""
+        phi = self.spline.transform(X)
+        return np.column_stack([phi, np.ones(len(phi))])
 
     def predict_proba(self, X):
         raw = self.model.predict_proba(self.spline.transform(X))
@@ -119,8 +127,8 @@ class SoftLabelXGBoost:
             "nthread": n_jobs,
         }
 
-    def fit(self, X, y):
-        X_expanded, classes, weights = expand_soft_labels(X, y)
+    def fit(self, X, y, sample_weight=None):
+        X_expanded, classes, weights = expand_soft_labels(X, y, sample_weight)
         data = xgb.DMatrix(X_expanded, label=classes, weight=weights, nthread=self.params["nthread"])
         self.model = xgb.train(self.params, data, num_boost_round=self.n_estimators)
         return self

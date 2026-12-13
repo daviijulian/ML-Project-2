@@ -13,11 +13,16 @@ N_SPLITS = 5
 CLASS_NAMES = ["Seizure", "LPD", "GPD", "LRDA", "GRDA", "Other"]
 
 
-def kl_divergence(y_true, y_pred, eps=1e-7):
-    """Mean KL(true || predicted) over segments. Lower is better, 0 is perfect."""
+def segment_kl(y_true, y_pred, eps=1e-7):
+    """KL(true || predicted) of every segment."""
     y_pred = np.clip(y_pred, eps, 1)
     y_pred = y_pred / y_pred.sum(axis=1, keepdims=True)
-    return rel_entr(y_true, y_pred).sum(axis=1).mean()
+    return rel_entr(y_true, y_pred).sum(axis=1)
+
+
+def kl_divergence(y_true, y_pred, eps=1e-7):
+    """Mean KL(true || predicted) over segments. Lower is better, 0 is perfect."""
+    return segment_kl(y_true, y_pred, eps).mean()
 
 
 def majority_class(y):
@@ -53,3 +58,46 @@ def cross_validate(fit_predict, X, y, folds):
         y_pred = fit_predict(X.iloc[train_idx], y[train_idx], X.iloc[val_idx])
         rows.append({"fold": fold, **evaluate(y[val_idx], y_pred)})
     return pd.DataFrame(rows)
+
+
+# Active learning: performance on a 0-100% scale, and scores for a whole learning curve
+
+def prior_prediction(y_pool):
+    """The mean soft label of the pool: what a model would predict without looking at the features."""
+    return np.asarray(y_pool).mean(axis=0)
+
+
+def normalized_performance(kl, kl_prior, kl_ceiling):
+    """KL as a share of the possible gain: 0 = the prior prediction, 1 = the model trained on all votes."""
+    return (kl_prior - kl) / (kl_prior - kl_ceiling)
+
+
+def kl_target(level, kl_prior, kl_ceiling):
+    """The KL at which normalized_performance equals level (e.g. 0.95)."""
+    return kl_ceiling + (1 - level) * (kl_prior - kl_ceiling)
+
+
+def votes_to_reach(votes_used, kl, target):
+    """First number of votes at which one run's KL is at or below target, interpolated between rounds.
+
+    Infinite if the run never gets there, so medians over seeds stay honest.
+    """
+    votes_used, kl = np.asarray(votes_used, dtype=float), np.asarray(kl, dtype=float)
+    reached = np.flatnonzero(kl <= target)
+    if len(reached) == 0:
+        return np.inf
+    i = reached[0]
+    if i == 0:
+        return votes_used[0]
+    return votes_used[i - 1] + (kl[i - 1] - target) / (kl[i - 1] - kl[i]) * (votes_used[i] - votes_used[i - 1])
+
+
+def area_under_curve(votes_used, performance, first, last, n_points=200):
+    """Mean performance of one run between two vote counts, interpolated between rounds.
+
+    NaN if the run does not cover the whole range; its last value is never extended.
+    """
+    votes_used = np.asarray(votes_used)
+    if votes_used[0] > first or votes_used[-1] < last:
+        return np.nan
+    return np.interp(np.linspace(first, last, n_points), votes_used, performance).mean()
