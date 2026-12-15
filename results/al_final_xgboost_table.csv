@@ -1,0 +1,7 @@
+version,"area to 5,569","area to 11,138","area to 36,000",votes to 90%,votes to 95%,"segments seen at 5,569",performance at the end
+"1 vote: random, new only",79.7 ± 2.4,–,–,never (3/10),never (0/10),"5,569",88.4%
+"1 vote: entropy, new only",81.7 ± 2.5,–,–,never (4/10),never (0/10),"5,569",88.4%
+"1 vote: random, revotes",79.7 ± 2.2,86.6 ± 2.0,94.1 ± 1.2,"6,660 (10/10)","12,959 (10/10)","3,661",98.4%
+"1 vote: entropy, revotes",82.9 ± 2.5,89.7 ± 1.8,96.8 ± 0.8,"4,522 (10/10)","7,527 (10/10)","2,054",100.4%
+1 vote: lmu,82.0 ± 2.5,88.5 ± 1.6,95.1 ± 1.0,"4,942 (10/10)","9,918 (10/10)","4,810",99.5%
+"2 votes: entropy, new only",83.9 ± 3.3,89.3 ± 2.1,–,"4,737 (10/10)",never (3/10),"2,784",94.1%
