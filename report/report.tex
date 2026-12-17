@@ -4,284 +4,194 @@
 \usepackage{graphicx}
 \usepackage{amsmath}
 \usepackage{booktabs}
+\usepackage{array}
+\usepackage{capt-of}
 \usepackage{xcolor}
 \usepackage[utf8]{inputenc}
 \usepackage[T1]{fontenc}
+% Tighter spacing around floats, captions, equations and lists
+\setlength{\textfloatsep}{6pt plus 2pt minus 2pt}      % between top/bottom floats and text
+\setlength{\dbltextfloatsep}{6pt plus 2pt minus 2pt}   % same for two-column floats
+\setlength{\floatsep}{4pt plus 2pt minus 2pt}          % between two floats
+\setlength{\dblfloatsep}{4pt plus 2pt minus 2pt}
+\setlength{\intextsep}{4pt plus 2pt minus 2pt}         % floats placed with [h]
+\setlength{\abovecaptionskip}{2pt}                    % figure to caption
+\setlength{\belowcaptionskip}{0pt}
+\AtBeginDocument{%
+  \setlength{\abovedisplayskip}{3pt}\setlength{\belowdisplayskip}{3pt}%
+  \setlength{\abovedisplayshortskip}{0pt}\setlength{\belowdisplayshortskip}{2pt}}
+  \raggedbottom
+  \makeatletter
+    \setlength{\@dblfptop}{0pt}
+    \setlength{\@dblfpsep}{8pt}
+    \setlength{\@dblfpbot}{0pt plus 1fil}
+    \makeatother
 
-% ---------------------------------------------------------------------------
-% Writing helpers: delete before submission.
-% \todo{...} prints a red note; \fig{file}{width} shows a box until the PDF
-% exists in figures/ (copy the final PDFs from ../results/figures/).
-% ---------------------------------------------------------------------------
-\newcommand{\todo}[1]{\textcolor{red}{[TODO: #1]}}
-\newcommand{\fig}[2]{\IfFileExists{figures/#1}%
-  {\includegraphics[width=#2]{figures/#1}}%
-  {\fbox{\parbox[c][3cm][c]{0.9#2}{\centering figures/#1 missing}}}}
 
 \begin{document}
 
-% TODO: choose the final title (see the report-structure doc). Not "Project 2".
 \title{\LARGE Spending Expert Votes Wisely: Simulated Active Learning\\
 for Labeling IIIC EEG Patterns}
 
-\author{
-  Davíð Júlían Jónsson, Nicolas Fontaine, and Nathan Azimov\\
+\author{\vspace{-0.2\baselineskip}
+  Davíð Júlían Jónsson, Nicolas Fontaine, and Nathan Amir Azimov\\
   \textit{Neuro-X, EPFL, Switzerland}\\
-  \textit{Supervisor: Dr.\ Una Pale, Neurointensive Care Unit, University Hospital Zurich}
+  \textit{Supervisor: Dr.\ Una Pale Simon, Neurointensive Care Unit, University Hospital Zurich}
+  \vspace{-1\baselineskip}
 }
 
 \maketitle
 
 % ===========================================================================
 \begin{abstract}
-% About 150 words.
-% 1. Task: label IIIC EEG segments with as few expert votes as possible.
-% 2. Method: simulated active learning on the HMS votes; strategies with and
-%    without relabeling; spline LR and XGBoost; 10 seeds.
-% 3. Three numbers: 90% of all-votes performance with ~2,900 votes (4%);
-%    95% with ~9,500 votes (weighted entropy revotes); weighting by votes
-%    +3.4 points over the whole budget.
-\todo{abstract}
+Models that detect seizures and other ictal--interictal--injury continuum (IIIC) patterns from intensive care brainwave data need many expert labels, or ``votes'', and experts often disagree. We ask how a limited budget of expert votes can be spent most effectively to improve model performance, by either labeling new segments or relabeling ambiguous ones. Using the real votes of the HMS IIIC dataset, we simulate active learning using random, uncertainty and label-aware segment selection, revealing one or two votes per pick, and logistic regression and XGBoost classifiers, all over 10 seeds. Two votes per new segment, chosen by uncertainty, reach 90\% of the all-votes performance with only 4\% of all votes, but only strategies that relabel reach 95\% in every seed. Uncertainty sampling with relabeling first stalled because training ignored repeated votes. Weighting each segment by its number of votes resolved stalling and cut the votes needed for 95\% from 22,400 down to 9,500.
 \end{abstract}
+\vspace{-1pt}
 
 % ===========================================================================
-\section{Introduction}
-% No generic ML opening (Project 1 feedback). Start with the specific problem.
-% - Specific problem: experts disagree on IIIC patterns [jing2023interrater];
-%   with a fixed budget, should the next vote go to a new segment or to one
-%   that already has votes?
-% - Why it matters: each vote is a neurologist's time.
-% - What we do: simulate labeling from the real 6-class votes.
-% - Contributions (3 bullets):
-%   (1) fair comparison of selection strategies with and without relabeling,
-%       on a normalized scale, with paired intervals;
-%   (2) why uncertainty sampling stalls with relabeling, and the training fix
-%       (weighting by votes);
-%   (3) when to switch from spline LR to XGBoost.
-\todo{introduction}
+\vspace{-4pt}\section{Introduction}
+In intensive care units (ICUs), continuous electroencephalogram (EEG) monitoring produces more data than neurologists can review. Machine learning models that detect seizures and other patterns on the ictal--interictal--injury continuum (IIIC) could reduce this burden by predicting the classifications of EEG-segments. However, training them requires many expert labels, which are slow to collect and require valuable neurologist time, and experts often disagree on the same segment~\cite{jing2023interrater}. Given a fixed budget of expert votes, should the next vote go to a new segment or to an ambiguous segment that already has votes?
 
+Since each vote costs real expert time, the order in which segments are labeled matters. Active learning (AL) lets the model choose the next segments to label, so that expert time goes where it is expected to help most~\cite{settles2009active}. We simulate AL on the HMS IIIC dataset~\cite{hms2024kaggle, jing2023sparcnet}, where the experts' votes already exist, and we reveal them in batches, mimicking a labeling session. Relabeling has been studied for noisy crowd labels~\cite{sheng2008get, lin2016reactive, goh2023activelab}, but rarely for clinical EEG, where disagreement often reflects genuine ambiguity rather than annotator error~\cite{jing2023interrater}.
+
+Our contributions are:
+\vspace{-2pt}\begin{itemize}
+  \setlength{\itemsep}{0pt}\setlength{\parskip}{0pt}
+  \item \textit{A fair comparison of selection strategies with and without relabeling:} two votes per new segment, chosen by uncertainty, reach 90\% of the all-votes performance with 4\% of all votes, but only strategies allowing revotes reach 95\% in all seeds.
+  \item \textit{Why uncertainty sampling stalls when it may relabel, and how to fix it:} votes pile on segments where experts disagree, and weighting each segment by its vote count cuts the votes needed for 95\% all-votes performance from 22,400 to 9,500.
+  \item \textit{Evidence for switching models as votes accumulate:} spline logistic regression (spline LR) is better with fewer votes, but XGBoost outperforms after about one vote per unique segment, which suggests starting with the simpler model and switching later.
+\end{itemize}
 % ===========================================================================
-\section{Data}
+\vspace{-4pt}\section{Data}
 \label{sec:data}
-% - HMS data: 17,089 segments, 1,950 patients, 6 classes.
-% - Supervisor's split: train_pool (5,569 segments, 73,587 votes), test
-%   (1,155 segments with >= 10 votes, 212 patients), excluded groups and why.
-% - Features: 94 provided, 30 kept (how chosen); preprocessing fitted on the
-%   pool only: median imputation, Yeo-Johnson for |skew| > 2, standardization.
-% - EDA (Fig. 1): one sentence per panel on which choice it justifies
-%   (10-vote test threshold, KL as metric, soft labels, skew threshold).
-% - Low-vote segments hurt KL (0.425 -> 0.509), so they are left out.
-\todo{data}
+We use the HMS IIIC dataset, containing EEG
+recordings from ICU patients, with every 50\,s segment labeled by several experts into six classes (Seizure, LPD, GPD, LRDA, GRDA, Other). One segment was kept per recording (the time point with the most votes), giving 17,089 segments from 1,950 patients.
+
+\textbf{Features.} Each segment is described by 94 features designed and extracted by Dr.\ Una Pale Simon: 74 from the raw 50\,s EEG, and 20 from the 10-minute spectrogram around it. We keep 30 of them, ranked by random-forest importance~\cite{genuer2010variable}, with preprocessing fitted on the training pool only (Appendix~\ref{app:features}).
+
+\textbf{Split.} The split is by patient, so no patient appears in both training and test data. About 20\% of patients are held out. Their segments with at least 10 votes form the test set (1,155 segments, 212 patients), and their other segments are not used. Of the remaining patients, segments with at least 5 votes form the training pool (5,569 segments, 73,587 votes), and the 7,908 segments with fewer votes are excluded, since adding them raised the KL by about 20\% during development (Appendix~\ref{app:features}).
+
+\textbf{EDA.} Training pool segments have a median of 14 votes, and all test segments have at least 10, so test vote shares are reliable targets (Fig.~\ref{fig:eda}a). The mean normalized vote entropy is 0.35 in the pool, and only 16\% of segments are unanimous (Fig.~\ref{fig:eda}b). Therefore, we evaluate against the full vote distribution with KL divergence rather than accuracy (Sec.~\ref{sec:eval}). ``Other'' is by far the largest class (48\% of pool votes), while seizures and LRDA are the rarest (7\% each). The test set showcases a similar mix (Fig.~\ref{fig:eda}c).
 
 \begin{figure}[t]
   \centering
-  \fig{eda.pdf}{\columnwidth}
-  \caption{\todo{EDA: (a) votes per segment, (b) expert disagreement
-  (normalized vote entropy), (c) class mix in train\_pool and test. State
-  what each panel justifies.}}
+  \includegraphics[width=0.95\columnwidth]{figures/eda.pdf}
+  \caption{Training pool and test set. (a) Votes per segment, dashed line: 10-vote threshold of the test set. (b) Expert disagreement (normalized entropy of the vote shares, 0 = unanimous). (c) Class mix. Experts rarely agree fully, so labels are vote distributions, not single classes.}
   \label{fig:eda}
 \end{figure}
 
 % ===========================================================================
-\section{Methods}
+\vspace{-4pt}\section{Methods}
 \label{sec:methods}
 
-\subsection{Simulated labeling}
-% - Vote oracle: each pick reveals one (or two) unseen real votes, in a
-%   random order fixed per seed.
-% - Start: 1,386 random votes: 1,386 segments with one vote each (25% of the
-%   pool) or, for 2 votes per pick, 693 segments with two votes each (12%).
-% - Rounds: 348 votes, then 750 once votes used reach the number of segments.
-% - Budget: runs with revotes stop at half of all votes (36,793). New-only
-%   runs stop when every segment has been picked (5,569 or 11,138 votes).
-%   Averages over the whole budget go up to 36,000 votes (49%).
-% - 10 seeds; same start and vote order for every version (paired).
-% - Development on a practice split (fold 0: pool 4,457, evaluation 991);
-%   final runs on all of train_pool, scored on the test set, with every
-%   setting frozen beforehand.
-\todo{simulation}
-
-\subsection{Models}
-% - Spline LR (5 knots, C = 1) and XGBoost (tuned values in Table A1),
-%   trained on soft labels via the sample-weight trick.
-% - Tuning: 5-fold patient-grouped CV on train_pool, same folds and metric for
-%   both models; spline LR: all 24 grid combinations, XGBoost: 40 random
-%   combinations (ranges in the appendix).
-% - Weighting: each segment weighted by its number of revealed votes, so
-%   every vote counts the same.
-\todo{models}
-
-\subsection{Selection strategies}
-% - Random, entropy, least confidence; new segments only or with revotes.
-% - Out-of-sample scores for already-labeled candidates (5 patient folds).
-% - lmu: sqrt(model uncertainty x label uncertainty) [sheng2008get].
-% - 1 or 2 votes per pick.
-% - One sentence for each tried and dropped version (details in appendix):
-%   hybrids, sequential, BADGE [ash2020badge], label smoothing, 2-vote revotes.
-\todo{strategies}
-
-\subsection{Evaluation}
-% - KL divergence on the test set (main), macro-F1 (secondary).
-% - Normalized scale (equation below): 0% = predicting the pool's mean label,
-%   100% = the same model trained on all votes (weighted), so each model has
-%   its own 100%; spline LR and XGBoost are compared on KL.
-% - Area under the learning curve up to 5,569 / 11,138 / 36,000 votes.
-% - Votes to 90% and 95%: median over seeds, with seeds reached.
-% - Paired differences with 95% bootstrap intervals over test patients and
-%   seeds (5,000 resamples); no correction for multiple comparisons.
-\begin{equation}
-  \mathrm{perf}(\mathrm{KL}) =
-  \frac{\mathrm{KL}_{\text{mean label}} - \mathrm{KL}}
-       {\mathrm{KL}_{\text{mean label}} - \mathrm{KL}_{\text{all votes}}}
-\end{equation}
-\todo{evaluation}
-
-% ===========================================================================
-\section{Results}
-\label{sec:results}
-
-\subsection{Baselines}
-% Table I. One random vote per segment reaches only 91.3%.
-\todo{baselines}
-
-\begin{table}[t]
-  \centering
-  \caption{Reference models on the test set. Performance (Eq.~(1)) is relative
-  to the same model trained on all votes (weighted), so it is not comparable
-  between models; KL is.}
-  \label{tab:baselines}
-  \footnotesize
-  \setlength{\tabcolsep}{4pt}
-  \begin{tabular}{@{}lccc@{}}
-    \toprule
-    Reference & KL & Macro-F1 & Perf. \\
-    \midrule
-    Mean label of the pool & 0.877 & 0.112 & 0\% \\
-    One random vote per segment, spline LR & 0.491 & 0.506 & 91.3\% \\
-    All votes, spline LR, unweighted & 0.467 & 0.506 & 97.0\% \\
-    All votes, spline LR, weighted & 0.454 & 0.518 & 100\% \\
-    All votes, XGBoost, unweighted & 0.444 & 0.514 & 99.2\% \\
-    All votes, XGBoost, weighted & 0.441 & 0.514 & 100\% \\
-    \bottomrule
-  \end{tabular}
-\end{table}
-
-\subsection{Small budget: new segments, two votes, uncertainty}
-% Fig. 2 left, Table II.
-% - 90% at 2,916 votes (2-vote entropy / lmu) vs 5,230 (random revotes).
-% - Entropy vs random with 2 votes: +2.4 points, interval excludes 0.
-% - 2 votes vs 1 vote per pick (lmu): +2.1 points, likely but not certain
-%   (interval +0.1 to +4.3; a tie on the practice evaluation set).
-% - 2-vote entropy flattens at ~94% after 5,500 votes: the segments it
-%   leaves for last add little.
-\todo{small budget}
+\vspace{-4pt}\subsection{Simulated labeling}
+The stored expert votes are revealed as if experts were labeling: each pick reveals one or two unseen votes of the chosen segment, in a random order fixed per seed. Every run starts from either 1,386 segments with one vote each (25\% of the pool), or 693 segments with two votes each. Each round then adds 348 votes (about 6\% of the pool's segments) chosen by the strategy (Sec.~\ref{sec:strategies}) and retrains the model. Once the votes used reach the number of segments (5,569), each round adds 750 votes. Runs with revotes stop at half of the pool's votes (36,793 votes, areas computed up to 36,000), new-only runs stop when every segment has been picked. We use 10 seeds, and for a given seed all versions share the same start and vote order, so they can be compared seed by seed. 
 
 \begin{figure*}[t]
   \centering
-  \fig{final_learning_curves_report.pdf}{\textwidth}
-  \caption{\todo{Final runs on the test set, mean over 10 seeds. Say: dotted
-  lines = 90\%/95\%, vertical line = one vote per segment, the 2-vote lmu
-  and 2-vote entropy lines are identical up to 9,660 votes.}}
+  \includegraphics[width=0.9\textwidth]{figures/final_learning_curves_report.pdf}
+    \caption{Test-set learning curves of the final runs (spline LR, mean over 10 seeds, shaded: $\pm$1 std for random revotes and 2-vote lmu). (a) Up to 7,000 votes. (b) Up to 36,000. Dotted: 90\% and 95\% of the all-votes performance. Vertical line: one vote per segment (5,569 votes).}
   \label{fig:curves}
 \end{figure*}
 
+\vspace{-4pt}\subsection{Models}
+Both models are implemented with scikit-learn~\cite{pedregosa2011scikit} and XGBoost~\cite{chen2016xgboost} and were tuned with the same 5-fold patient-grouped CV on the training pool (Appendix~\ref{app:models}). \textbf{Spline LR.} To let the model learn a curved effect of each feature, we expand each feature into cubic B-splines and fit a multinomial logistic regression on them. \textbf{XGBoost.} Gradient-boosted trees on the same 30 features without preprocessing.
+
+\textbf{Labels and weighting.} A segment's label is the fraction of its revealed votes for each class: one-hot after a single vote, a soft label after several. Both models learn from these fractions directly, and segments with more revealed votes count proportionally more in training, so every vote has the same weight.
+
+\vspace{-4pt}\subsection{Selection strategies}
+\label{sec:strategies}
+Each strategy combines a scoring rule, a relabeling policy and either one or two revealed votes per pick at a fixed vote budget per round. The relabeling policy is either \emph{new only}, where each segment is queried at most once, or \emph{revotes}, where already-labeled segments with unseen votes stay eligible.
+
+Alongside \textbf{random} selection, we evaluate predictive \textbf{entropy}, $H(\hat{p}_i) = -\sum_{c=1}^{6} \hat{p}_{i,c}\log \hat{p}_{i,c}$, where $\hat{p}_i$ is the model's predicted class distribution. To balance covering unseen segments against refining ambiguous ones, we also implement \textbf{label--model uncertainty (lmu)}, adapted from Sheng et al.~\cite{sheng2008get}: $s_{\mathrm{lmu}}(i) = \sqrt{\tilde{H}(\hat{p}_i)\cdot u_{\mathrm{label}}(n_i)}$. Here $\tilde{H}(\hat{p}_i) = H(\hat{p}_i)/\log 6 \in [0,1]$ is the normalized predictive entropy, and $u_{\mathrm{label}}(n_i)$, a label uncertainty that decays with the segment's revealed vote count $n_i$ (1.0, 0.49 and 0.31 after 0, 1 and 2 votes), acts as a soft brake on repeated relabeling. Whenever revotes are allowed under entropy or lmu, already-labeled candidates are scored out of sample using 5-fold patient-grouped CV over the labeled set, to prevent in-sample optimism~\cite{goh2023activelab} (Appendix~\ref{app:strategies}). Unlabeled candidates are scored by the full model. 
+
+\vspace{-4pt}\subsection{Evaluation}
+\label{sec:eval}
+After every round, the retrained model is evaluated on the 1,155-segment held-out test set by the mean Kullback--Leibler (KL) divergence $\mathrm{KL}(y_i\|\hat{p}_i)=\sum_c y_{i,c}\log(y_{i,c}/\hat{p}_{i,c})$ between the full expert vote distribution $y_i$ and the prediction $\hat{p}_i$. Macro-F1 against the majority class was planned as a secondary metric, but it barely separates versions (Appendix~\ref{app:results}). To put learning curves on an interpretable $0\%$--$100\%$ scale, we normalize test KL as
+\begin{equation}
+  \mathrm{perf}(\mathrm{KL}) =
+  \frac{\mathrm{KL}_{\text{mean label}} - \mathrm{KL}}
+       {\mathrm{KL}_{\text{mean label}} - \mathrm{KL}_{\text{all votes}}},
+  \label{eq:perf}
+\end{equation}
+where $\mathrm{KL}_{\text{mean label}}$ is the constant baseline predicting the pool's average vote distribution, and $\mathrm{KL}_{\text{all votes}}$ is the same model trained with vote-count weighting on all 73,587 pool votes. Because Eq.~\eqref{eq:perf} is scaled to each model's own ceiling, spline LR and XGBoost are compared directly on raw test KL.
+
+\textbf{Summary metrics and intervals.} Our main summary is the area under the learning curve (Fig.~\ref{fig:curves}): the mean normalized performance from the start (1,386 votes) up to 5,569 votes (one per segment), 11,138 (two per segment) and 36,000, as mean $\pm$ std over the 10 seeds. We also report the performance at the end of each run (36,793 votes, or 5,569 and 11,138 for new-only runs with one and two votes per pick) and the median votes, including the start, needed to reach 90\% and 95\%, with the number of seeds that reach it. Differences between versions are paired by seed, and their 95\% confidence interval (95\% CI) comes from 5,000 bootstrap resamples~\cite{efron1993bootstrap} of both the 212 test patients and the 10 seeds (all compared pairs in Fig.~\ref{fig:differences}, Appendix~\ref{app:results}). Differences whose interval includes zero are treated as inconclusive.
+
+\vspace{-4pt}\subsection{Development}
+\label{sec:development}
+All settings were chosen on a practice split of the pool (one fold of the patient-grouped CV: 4,457 segments as the pool and 991 held-out segments with at least 10 votes as the evaluation set) and frozen before the final runs, which use the full training pool and are scored on the test set. The choices came from four rounds of experiments, each answering a problem found in the previous one. Each experiment is reported with the question it answered in Sec.~\ref{sec:results}, and the full sequence, including the variants we dropped, is in Appendix~\ref{app:dropped}.
+
+% ===========================================================================
+\vspace{-4pt}\section{Results}
+\label{sec:results}
+
+\vspace{-4pt}\subsection{How good can the model get, and how far does one vote per segment go?}
+\label{sec:baselines}
+When trained on all votes, spline LR achieves a test KL of 0.454, whereas using one random vote per segment attains only 91.3\% of that performance (Table~\ref{tab:baselines}, Appendix~\ref{app:results}). The simplest baseline, which predicts the pool's mean label for every segment, yields a KL of 0.877, corresponding to 0\% on the scale of Eq.~\eqref{eq:perf}. Weighting each segment by its number of votes reduces spline LR's KL from 0.467 to 0.454, which defines 100\%, and XGBoost achieves 0.441. Thus, a single opinion per segment is insufficient, and surpassing approximately 91\% requires more than one vote for some segments (Sec.~\ref{sec:revotes}).
+
+\vspace{-4pt}\subsection{Does choosing by uncertainty beat random picking?}
+\label{sec:uncertainty}
+For spline LR, clear improvements over random picks appear only with two votes per pick. With one vote per pick, entropy on new segments reaches 90\% of the all-votes performance at 4,203 votes compared to 4,637 for random picks (Table~\ref{tab:final}). However, the average performance up to 5,569 votes is only 1.3 points higher, and the 95\% CI includes 0 ($-0.2$ to 3.0, Fig.~\ref{fig:differences}). With two votes per pick, entropy reaches 90\% after 2,916 votes (4\% of all votes) compared to 3,816 for random picks (Fig.~\ref{fig:curves}a), and the average performance up to 5,569 votes is 2.4 points higher (95\% CI 0.3 to 4.7). With revotes, the 1-vote lmu gain over random revotes is likewise inconclusive (Fig.~\ref{fig:differences}).
+
 \begin{table*}[t]
   \centering
-  \caption{Final runs, spline LR, test set, 10 seeds. Area = mean normalized
-  performance from the start to the given number of votes (mean $\pm$ std).
-  Votes to target: median over seeds (seeds reached). Seen: segments with at
-  least one vote. Macro-F1: mean $\pm$ std at 5,569 votes and at 36,000 votes, or
-  at the last round of versions that stop earlier (new only: 5,569 votes with 1
-  vote per pick, 11,138 with 2).}
+    \caption{Final runs, spline LR, test set, 10 seeds. Area: mean performance from the start up to the given votes (mean $\pm$ std). Votes to: median over seeds (seeds reached). Perf.\ end: last round (36,793 votes, new-only: 5,569 or 11,138). Macro-F1 end: at 36,000 votes or the last round. Seen: segments with at least one vote.}
   \label{tab:final}
-  \footnotesize
+  \scriptsize
   \setlength{\tabcolsep}{3pt}
   \begin{tabular}{@{}lcccccccc@{}}
     \toprule
-    & \multicolumn{3}{c}{Area up to (votes)} & \multicolumn{2}{c}{Votes to} & Seen at & \multicolumn{2}{c}{Macro-F1 at} \\
-    \cmidrule(lr){2-4} \cmidrule(lr){5-6} \cmidrule(l){8-9}
-    Version & 5,569 & 11,138 & 36,000 & 90\% & 95\% & 5,569 & 5,569 & end \\
+    & \multicolumn{3}{c}{Area up to (votes)} & \multicolumn{2}{c}{Votes to} & Perf. & Seen at & Macro-F1 \\
+    \cmidrule(lr){2-4} \cmidrule(lr){5-6}
+    Version & 5,569 & 11,138 & 36,000 & 90\% & 95\% & end & 5,569 & end \\
     \midrule
-    1 vote: random, new only              & 86.6 $\pm$ 1.2 & -- & -- & 4,637 (10) & never (0) & 5,569 & 0.506 $\pm$ 0.018 & 0.506 $\pm$ 0.018 \\
-    1 vote: entropy, new only             & 88.0 $\pm$ 1.5 & -- & -- & 4,203 (10) & never (0) & 5,569 & 0.506 $\pm$ 0.018 & 0.506 $\pm$ 0.018 \\
-    1 vote: random, revotes               & 86.6 $\pm$ 1.6 & 90.3 $\pm$ 1.5 & 94.7 $\pm$ 0.8 & 5,230 (10) & 12,068 (10) & 3,661 & 0.498 $\pm$ 0.010 & 0.515 $\pm$ 0.005 \\
-    1 vote: entropy, revotes, unweighted  & 85.0 $\pm$ 2.6 & 88.1 $\pm$ 1.8 & 92.9 $\pm$ 0.8 & 7,605 (10) & 22,426 (10) & 1,855 & 0.494 $\pm$ 0.011 & 0.514 $\pm$ 0.008 \\
-    1 vote: entropy, revotes              & 86.6 $\pm$ 2.5 & 90.3 $\pm$ 2.3 & 96.3 $\pm$ 0.9 & 4,699 (10) & 9,475 (10) & 1,915 & 0.503 $\pm$ 0.009 & 0.514 $\pm$ 0.004 \\
-    1 vote: lmu                           & 88.1 $\pm$ 1.6 & 91.4 $\pm$ 0.9 & 95.3 $\pm$ 0.5 & 4,228 (10) & 10,980 (10) & 4,856 & 0.511 $\pm$ 0.013 & 0.514 $\pm$ 0.005 \\
-    2 votes: random, new only             & 87.8 $\pm$ 2.2 & 91.0 $\pm$ 1.2 & -- & 3,816 (10) & never (5) & 2,784 & 0.496 $\pm$ 0.010 & 0.512 $\pm$ 0.015 \\
-    2 votes: entropy, new only            & 90.2 $\pm$ 1.9 & 92.4 $\pm$ 1.2 & -- & 2,916 (10) & 10,563 (6) & 2,784 & 0.506 $\pm$ 0.011 & 0.512 $\pm$ 0.015 \\
-    2 votes: lmu                          & 90.2 $\pm$ 1.9 & 92.5 $\pm$ 1.2 & 95.7 $\pm$ 0.5 & 2,916 (10) & 10,214 (10) & 2,784 & 0.506 $\pm$ 0.011 & 0.515 $\pm$ 0.006 \\
+    1 vote: random, new only              & 86.6 $\pm$ 1.2 & -- & -- & 4,637 (10) & never (0) & 91.3 & 5,569 & 0.506 $\pm$ 0.018 \\
+    1 vote: entropy, new only             & 88.0 $\pm$ 1.5 & -- & -- & 4,203 (10) & never (0) & 91.3 & 5,569 & 0.506 $\pm$ 0.018 \\
+    1 vote: random, revotes               & 86.6 $\pm$ 1.6 & 90.3 $\pm$ 1.5 & 94.7 $\pm$ 0.8 & 5,230 (10) & 12,068 (10) & 97.9 & 3,661 & 0.515 $\pm$ 0.005 \\
+    1 vote: entropy, revotes, unweighted  & 85.0 $\pm$ 2.6 & 88.1 $\pm$ 1.8 & 92.9 $\pm$ 0.8 & 7,605 (10) & 22,426 (10) & 96.2 & 1,855 & 0.514 $\pm$ 0.008 \\
+    1 vote: entropy, revotes              & 86.6 $\pm$ 2.5 & 90.3 $\pm$ 2.3 & 96.3 $\pm$ 0.9 & 4,699 (10) & 9,475 (10) & 99.7 & 1,915 & 0.514 $\pm$ 0.004 \\
+    1 vote: lmu                           & 88.1 $\pm$ 1.6 & 91.4 $\pm$ 0.9 & 95.3 $\pm$ 0.5 & 4,228 (10) & 10,980 (10) & 98.6 & 4,856 & 0.514 $\pm$ 0.005 \\
+    2 votes: random, new only             & 87.8 $\pm$ 2.2 & 91.0 $\pm$ 1.2 & -- & 3,816 (10) & never (5) & 94.6 & 2,784 & 0.512 $\pm$ 0.015 \\
+    2 votes: entropy, new only            & 90.2 $\pm$ 1.9 & 92.4 $\pm$ 1.2 & -- & 2,916 (10) & 10,563 (6) & 94.6 & 2,784 & 0.512 $\pm$ 0.015 \\
+    2 votes: lmu                          & 90.2 $\pm$ 1.9 & 92.5 $\pm$ 1.2 & 95.7 $\pm$ 0.5 & 2,916 (10) & 10,214 (10) & 98.6 & 2,784 & 0.515 $\pm$ 0.006 \\
     \bottomrule
   \end{tabular}
 \end{table*}
 
-\subsection{Large budget: relabeling and why entropy stalled}
-% Fig. 3.
-% - Unweighted entropy revotes pile votes on ambiguous segments (expert
-%   disagreement 0.51 vs 0.35 in the pool) and reach 95% only at 22,426 votes.
-% - With weighting by votes: 9,475 votes; +3.4 points over the whole budget.
-% - The picks were informative; training ignored the repeated votes.
-\todo{large budget}
+\vspace{-4pt}\subsection{One or two votes per pick?}
+\label{sec:twovotes}
+Two votes per pick outperform one vote per pick on new segments. Up to 5,569 votes, 2-vote lmu is 2.1 points ahead of 1-vote lmu (95\% CI 0.1 to 4.3), even though the 2-vote versions have seen only half of the pool by that point (Table~\ref{tab:final}). After approximately 5,500 votes, 2-vote entropy plateaus at about 94\% (Fig.~\ref{fig:curves}a), as the remaining unseen segments are those the model already predicts with high confidence.
+
+\vspace{-4pt}\subsection{Should the next vote go to a new segment or to a labeled one?}
+\label{sec:revotes}
+Initially, labeling a new segment provides more value than adding another vote to a previously labeled segment, but exceeding approximately 91\% performance requires revotes. With one vote per pick, revotes offer no advantage up to 5,569 votes. Random revotes reach 90\% at 5,230 votes compared to 4,637 for random new segments, and entropy with revotes at 4,699 compared to 4,203, though neither difference is conclusive (Fig.~\ref{fig:differences}). The best early approach, 2-vote lmu, outperforms random revotes by 3.6 points (95\% CI 1.4 to 6.1). New-only runs must stop once every segment has been picked, and random and entropy then hold the same labels, so they end at the same performance (91.3\% with one vote per pick, 94.6\% with two) and reach 95\% in no seed with one vote and in only 5 and 6 of 10 seeds with two (Table~\ref{tab:final}). Every weighted version with revotes reaches 95\% in all 10 seeds, between 9,475 votes (entropy) and 12,068 (random) (Table~\ref{tab:final}). lmu combines both phases: its label uncertainty keeps it on new segments early (4,856 segments seen at 5,569 votes, against 1,915 for entropy with revotes), and it relabels only once most of the pool is covered.
+
+\vspace{-5pt}\subsection{Why does uncertainty sampling stall with revotes, and how can it be fixed?}
+\label{sec:stall}
+Entropy keeps relabeling segments where experts disagree, and without weighting, training ignored most of these extra votes. Its picks have an expert disagreement of about 0.5, against 0.35 for the pool, and most of them go to segments that already have several votes, leaving a third of the pool unseen at 50\% of the votes (Fig.~\ref{fig:stall}). This disagreement is aleatoric uncertainty, which comes from the data and does not shrink with more votes, unlike epistemic uncertainty, which comes from the model lacking similar data~\cite{hullermeier2021aleatoric}. During development, the epistemic part, measured as the disagreement among five bootstrap models~\cite{houlsby2011bald}, was only 2--6\% of the entropy of the picked segments, so extra votes cannot make the model sure there, and the same segments keep being picked. Two changes remove the stall. lmu limits relabels and stays on new segments until most of the pool is covered (Fig.~\ref{fig:stall}b). Weighting each segment by its number of votes makes the repeated votes count in training: entropy with revotes then reaches 95\% at 9,475 votes instead of 22,426, and its average performance over the whole budget rises by 3.4 points (95\% CI 1.5 to 5.3). Its picks barely change with weighting (Fig.~\ref{fig:stall}, dotted vs.\ solid), so the gain comes from training, not selection. With weighting, entropy with revotes becomes the strongest version late in the budget (99.7\% at 36,793 votes), though its lead over lmu is inconclusive (Fig.~\ref{fig:differences}). Most of the remaining error lies on segments that experts themselves find ambiguous (Fig.~\ref{fig:errors}, Appendix~\ref{app:results}).
 
 \begin{figure}[t]
   \centering
-  \fig{stall.pdf}{\columnwidth}
-  \caption{\todo{(a) Votes per segment at 5,569 votes: entropy revotes vs
-  random revotes vs lmu. (b) Entropy revotes with and without weighting.}}
+  \includegraphics[width=0.85\columnwidth]{figures/stall.pdf}
+    \caption{What each strategy picks, against votes used as \% of all pool votes (final runs, spline LR, mean over 10 seeds, vertical line: one vote per segment). (a) Expert disagreement of the picked segments (normalized entropy of all their votes), dashed: pool average 0.35. (b) Share of the pool never seen.}
   \label{fig:stall}
 \end{figure}
 
-\subsection{Which differences hold}
-% Fig. 4. Name what is certain and what is not:
-% - certain: 2-vote best early vs random revotes (+3.6); entropy vs random
-%   with 2 votes (+2.4); weighting (+3.4, whole budget).
-% - likely: 2 vs 1 vote (+2.1, interval +0.1 to +4.3; tie on the practice
-%   evaluation set).
-% - not certain: lmu vs random revotes (1 vote); entropy revotes vs lmu.
-\todo{intervals}
-
-\begin{figure}[t]
-  \centering
-  \fig{final_differences_report.pdf}{\columnwidth}
-  \caption{\todo{Paired differences in area (percentage points) with 95\%
-  intervals over test patients and seeds. Filled: interval excludes 0.}}
-  \label{fig:differences}
-\end{figure}
-
-\subsection{Spline LR or XGBoost}
-% Fig. 5 (or appendix).
-% - Spline LR better below ~3,300-5,200 votes; XGBoost after (underfit vs
-%   overfit diagnosis).
-% - XGBoost with weighted entropy revotes matches its all-votes model at
-%   about half the votes ("matches", not "beats").
-\todo{models}
-
-\begin{figure*}[t]
-  \centering
-  \fig{final_models_report.pdf}{\textwidth}
-  \caption{\todo{Test KL of spline LR and XGBoost for four versions; grey
-  lines: each model trained on all votes.}}
-  \label{fig:models}
-\end{figure*}
-
-\subsection{What did not help}
-% Three lines: BADGE, label smoothing, hybrid ratio. Details in Appendix B.
-\todo{negative results}
+\vspace{-4pt}\subsection{Spline LR or XGBoost?}
+\label{sec:models}
+Spline LR performs better with few votes, while XGBoost excels with many. At the start, XGBoost's test KL is 0.620 compared to 0.551 for spline LR (Fig.~\ref{fig:models}, Appendix~\ref{app:results}): XGBoost, tuned on all pool votes (700 trees), is too flexible for about 1,400 single votes, while the smoother spline model generalizes better. Spline LR, in turn, levels off near its ceiling (0.454) and cannot utilize additional votes, whereas XGBoost continues improving toward 0.441. XGBoost's mean curve drops below spline LR's after roughly 3,300 to 5,200 votes, earliest with entropy revotes and latest with random revotes, corresponding to about one vote per segment (Fig.~\ref{fig:models}). Across the full budget, XGBoost has a lower KL than spline LR for every revote version, but the 95\% CI excludes 0 only for entropy with revotes ($-0.015$, 95\% CI $-0.030$ to $-0.001$, Table~\ref{tab:xgboost}). For XGBoost, entropy with revotes is also the best strategy from early on (area up to 5,569 votes: 82.9 compared to 79.7 for random revotes), reaches 95\% of its own all-votes performance after 7,527 votes, and matches its ceiling by the end of the budget.
 
 % ===========================================================================
-\section{Discussion and limitations}
-% - Development decisions came from one 991-segment evaluation set; two
-%   choices disagreed with the test set (both versions kept in final runs).
-% - Hyperparameters tuned on all labels: slightly optimistic for AL.
-% - Simulated oracle: experts are not interchangeable; vote order effects.
-% - Many comparisons, no multiple-testing correction.
-% - Fixed hand-made features, not raw EEG.
-\todo{discussion}
+\vspace{-4pt}\section{Discussion and limitations}
+\label{sec:discussion}
+The results indicate that, for this dataset and with these features and models, the allocation of expert votes has a greater impact than the order in which segments are ranked. With a small budget uncertainty sampling only surpasses random choices once each pick reveals two votes. Beyond approximately 91\% of the all-votes performance, additional votes on already labeled segments become necessary, consistent with previous findings that relabeling is beneficial only under certain conditions~\cite{sheng2008get, lin2016reactive}. The stall in uncertainty sampling with revotes was not primarily a selection issue: the segments selected were informative, but training ignored most of their extra votes until each segment was weighted by its vote count. Spline LR and XGBoost cross at about one vote per segment, in line with earlier learning-curve comparisons of logistic regression and trees~\cite{perlich2003tree}, which suggests switching models as votes accumulate. We did not test such a switch within a run, and votes chosen for one model may help another less~\cite{lowell2019practical}.
 
-% ===========================================================================
-\section{Conclusion}
-% Two sentences of recommendation + one line of future work.
-\todo{conclusion}
+Several limitations should be noted. Development used one practice split (991 evaluation segments), whose ranking differed from the test set for two choices (one or two votes per pick, entropy revotes vs.\ lmu). We kept both options in the final runs, so those comparisons are unaffected, but other development choices may transfer less well. Feature selection and model hyperparameters were determined using all pool labels, which may render absolute performance in early rounds somewhat optimistic, though this applies equally to every strategy. The simulation treats different experts' votes as interchangeable and reveals them in random order, whereas real experts vary in skill and may be influenced by earlier labels. We compare many pairs of versions without correcting for multiple testing, so differences whose interval only just excludes zero, such as two versus one vote per pick, should be read with caution.
+
+\vspace{-4pt}\section{Conclusion}
+\label{sec:conclusion}
+For labeling IIIC patterns with a constrained budget of expert votes, we recommend requesting two votes per new segment, selected based on model uncertainty, until approximately one vote per segment has been allocated, and then allowing revotes, with each segment weighted by its number of votes. Spline LR performs better in the initial stages, suggesting a switch to XGBoost once about one vote per segment is available. Future research should evaluate this policy with real annotators and implement per-class monitoring to ensure that rare but critical patterns, such as seizures, are not under-labeled.
 
 % ===========================================================================
 \bibliographystyle{IEEEtran}
@@ -289,30 +199,49 @@ for Labeling IIIC EEG Patterns}
 
 % ===========================================================================
 % Extra pages: not counted in the 4-page limit.
-\clearpage
-\section*{Ethical risks}
-% 200-400 words, Situation 1 (one identified risk).
-% - Risk: a vote-saving labeling policy under-labels rare or ambiguous
-%   patterns (e.g. seizures); the model may miss them in the ICU.
-% - Stakeholders: ICU patients (direct), neurologists (direct), hospitals
-%   allocating expert time (indirect).
-% - Severity and likelihood; evaluation (class mix of picks, per-class KL,
-%   [jing2023interrater]); how we took it into account or what stopped us.
-\todo{ethical risks}
 
-\appendix
+\vspace{-4pt}\section*{Acknowledgements}
+\label{ack:una}
+We thank Dr.\ Una Pale Simon (Neurointensive Care Unit, University Hospital
+Zurich) for supervising this project and her continuous support, as well as for preparing the data with segment selection, the train/test split and the design and extraction of the EEG feature set from HMS.
 
-\section{AI usage}
-% Which tools, for what (code, analysis, writing), and how outputs were checked.
-\todo{AI usage}
+\vspace{-4pt}\section*{Ethical risks}
+The primary ethical risk associated with this study is that a vote-saving labeling policy may result in under-labeling of rare yet clinically significant patterns, particularly seizures. The uncertainty-based selection process determines which data segments are reviewed by experts, and the current objective does not explicitly safeguard rare classes. Seizures constitute only 7\% of pool votes, and the mean test KL, the principal evaluation metric, is predominantly influenced by the frequent ``Other'' class. Key stakeholders include ICU patients, whose seizures may go undetected by a model trained on such labels, neurologists responsible for data annotation and model interpretation, and hospitals implementing the system. The likelihood of this risk is moderate, while the potential severity is high, as undetected nonconvulsive seizures can result in lasting brain injury.
 
-\section{Hyperparameters and tuning}
-% Table A1: spline LR and XGBoost grids, chosen values, CV protocol.
-\begin{table}[h]
+We found signs of this risk in our own experiments. During development, entropy sampling picked fewer segments with a seizure majority than random sampling (8--10\% against 12\%), and the segments we excluded for having fewer than five votes contain far more seizure votes than the pool (22\% against 7\% of votes). Macro-F1 barely separates our strategies, so it cannot show whether one class lost out. We did not add a mitigation such as per-class quotas or class-weighted selection, because it would change the comparison between strategies and there was not enough time to test it fairly. Instead, we report the risk and recommend that any deployment monitor per-class performance, in particular seizure recall, and keep a minimum share of votes for rare classes. The data are de-identified and publicly released by the dataset authors~\cite{hms2024kaggle, jing2023sparcnet}, so we see no additional privacy risk from our use.
+
+\vspace{-4pt}\section*{Code availability}
+Code and results are available at \url{https://github.com/daviijulian/ml-project-2}.
+
+\appendices
+
+\vspace{-4pt}\section{Data and features}
+\label{app:features}
+The feature set was designed and extracted by Dr.\ Una Pale Simon, and we summarize it here for completeness. The 19 referential channels are linearly interpolated over missing samples, converted to an 18-channel double-banana bipolar montage (left and right lateral, left and right parasagittal, central chains), band-pass filtered at 0.5--40\,Hz (4th-order zero-phase Butterworth) and notch-filtered at 60\,Hz. 74 features are computed from the raw 50\,s segment and 20 from the 10-minute spectrogram. They target the distinctions between the classes:
+\begin{itemize}
+  \item \textbf{Periodic vs.\ rhythmic} (LPD/GPD vs.\ LRDA/GRDA): discharge rate and regularity, autocorrelation peak and lag, delta-peak prominence above the $1/f$ background, harmonics.
+  \item \textbf{Lateralized vs.\ generalized} (LPD/LRDA vs.\ GPD/GRDA): left--right asymmetry of band power, line length and periodicity, inter-hemispheric coherence and correlation, and focality.
+  \item \textbf{Evolving vs.\ static} (Seizure vs.\ periodic and rhythmic patterns): trend and range over five 10\,s blocks, and 10-minute trends, evolution and stability.
+  \item \textbf{Background and artifact} (Other): spectral and amplitude features, muscle power, flat channels, missing samples and extreme amplitudes.
+\end{itemize}
+
+Features use the central 10\,s (the labeled part), the central 20\,s (for periodicity and coherence, which need enough cycles), the full 50\,s (for evolution and signal quality), or the 10-minute spectrogram. Per-channel values are summarized as the median over all channels, as the maximum or log max/median ratio for focal patterns, and as the median per region.
+
+\textbf{Preprocessing and feature selection.} Preprocessing is fitted on the training pool only: median imputation, Yeo-Johnson transform~\cite{yeo2000new} for features with $|\text{skew}| > 2$, and standardization. Of the 94 features, we drop 2 that are nearly constant and 8 that correlate above $|r| = 0.95$ with another, leaving 84. We rank these by random forest~\cite{breiman2001random} importance, averaged over 5 patient-grouped folds, and keep the top 30: cross-validated KL levels off between 30 and 49 features (0.509 for both), so 30 is the smallest set on that plateau. The 30 selected features are listed in the repository (\texttt{results/selected\_features.json}).
+
+\textbf{Low-vote segments.} The 7,908 segments with 1--4 votes are left out. During development we tested adding the 6,494 of them that do not belong to evaluation patients (14,855 votes): spline LR's evaluation KL rose from 0.425 to 0.509 (0.435 with each segment weighted by its votes), and XGBoost's from 0.404 to 0.483. Their labels are much sharper than the pool's (mean top-class share 0.93 against 0.73) and contain about three times more seizure votes (22\% of the votes of all 7,908 excluded segments, against 7\% in the pool), so the model becomes overconfident and shifts towards the wrong classes.
+
+\vspace{-4pt}\section{Models and tuning}
+\label{app:models}
+\textbf{Spline logistic regression.} Plain logistic regression models a linear effect of each feature on each class score. To allow curved effects, each of the 30 features is replaced by a cubic B-spline basis (scikit-learn \texttt{SplineTransformer}): 5 knots placed at quantiles of the pool's feature values, giving 7 basis functions per feature and 210 inputs in total. Values outside the pool's range keep the boundary value (constant extrapolation), which limits the effect of outliers. A multinomial logistic regression with L2 penalty ($C=1$) is then fitted on these inputs, so the model is linear in the basis functions but can fit a smooth, non-linear curve per feature and class. In active learning the knots are fixed once on the pool's features, which uses no labels, so the inputs stay the same in every round. The number of knots and $C$ are in Table~\ref{tab:hyperparameters} and were chosen on a full grid by 5-fold patient-grouped CV: 5 knots and $C=1$ gave the lowest CV KL (0.445, against 0.551 for logistic regression on the raw features).
+
+\textbf{XGBoost.} Gradient-boosted decision trees, trained on the same 30 features without preprocessing, since trees need no scaling and handle missing values themselves. Each soft label enters as one training row per class, weighted by that class's share. Seven parameters were tuned by randomized search: 40 combinations drawn from the grid in Table~\ref{tab:hyperparameters}, each scored by the same 5-fold patient-grouped CV. The chosen settings gave a CV KL of 0.421, against 0.461 with default settings.
+
+\begin{table}[!t]
   \centering
   \caption{Hyperparameters, chosen by the lowest mean KL in 5-fold
   cross-validation on the training pool (grouped by patient, stratified by
-  majority class, seed 42). Spline LR: all 24 combinations; XGBoost: 40 random
+  majority class, seed 42). Spline LR: all 24 combinations. XGBoost: 40 random
   combinations.}
   \label{tab:hyperparameters}
   \footnotesize
@@ -335,23 +264,107 @@ for Labeling IIIC EEG Patterns}
   \end{tabular}
 \end{table}
 
-\section{Development results and dropped versions}
-% Practice-split tables (ALv3/ALv4): hybrids, sequential, BADGE, smoothing,
-% 2-vote revotes, and the selection rule used for each decision.
-\todo{development results}
+\vspace{-4pt}\section{Selection strategies}
+\label{app:strategies}
+The label uncertainty of lmu follows Sheng et al.~\cite{sheng2008get}: $u_{\mathrm{label}}(n_i) = \frac{1}{n_i+1}\,\frac{\sum_c q_c(1-q_c)}{1-1/6}$, with $q_c = (v_c+1)/(n_i+6)$ and $v_c$ the segment's revealed votes for class $c$. It is 1 for a new segment and shrinks with every revealed vote, whether the votes agree or not, so it acts mainly as a brake on relabeling. Already-labeled candidates are scored out of sample: the labeled segments are split into 5 folds by patient, and each fold is predicted by a model trained on the other four, so no candidate is scored by a model that saw its own votes or its patient. New candidates are scored by the model trained on all labeled segments.
 
-\section{Additional results}
-% Macro-F1 at fixed vote counts; KL by expert-disagreement bin (error analysis).
-\todo{macro-F1 and error analysis}
 
-\begin{figure}[h]
-  \centering
-  \fig{error_by_disagreement.pdf}{\columnwidth}
-  \caption{\todo{KL on the test set by expert disagreement (five groups of
-  about equal size), spline LR. Random revotes and 2-vote lmu: averaged up to
-  5,569 votes. The gap between them is not clearly larger on high-disagreement
-  segments (+0.010, 95\% interval -0.010 to +0.030).}}
+\vspace{-4pt}\section{Development results and dropped versions}
+\label{app:dropped}
+Additional variants were tested on the practice split and excluded before the final runs because they did not improve over the retained strategies (Table~\ref{tab:development}). \textbf{Least confidence} ($1 - \max_c \hat{p}_{i,c}$) closely matched entropy across settings. Fixed-ratio \textbf{hybrids} ($r \in \{0.1, 0.3, 0.5\}$ of each round allocated to relabeling) and \textbf{sequential} sampling (one vote per segment before relabeling) tied with lmu. \textbf{BADGE}~\cite{ash2020badge} diversity sampling added no gain over entropy or lmu. \textbf{Label smoothing} toward the revealed pool mean hurt beyond the initial round. \textbf{2-vote revotes} tied with 1-vote revotes for random selection, and for entropy, even with weighting and out-of-sample scoring, trailed 1-vote entropy revotes over the full budget on the evaluation set.
+
+\begin{table*}[!t]
+\centering
+\caption{Development on the practice split (evaluation set): each step's problem, change and outcome. Disagreement values refer to the practice pool (mean 0.34, against 0.35 for the full pool).}
+\label{tab:development}
+\footnotesize
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{@{}>{\raggedright\arraybackslash}p{0.9cm}>{\raggedright\arraybackslash}p{4.3cm}>{\raggedright\arraybackslash}p{4.0cm}>{\raggedright\arraybackslash}p{6.0cm}>{\raggedright\arraybackslash}p{1.5cm}@{}}
+\toprule
+Step & Problem & Change & Outcome & Kept \\
+\midrule
+v1--v2 & Which strategy helps with one vote per pick? & Random, entropy and least confidence, new only vs.\ revotes & New only: all equal (KL 0.460 at 4,457 votes). Revotes: entropy stalls (0.499 vs.\ 0.467 random), 67\% of the pool never seen & Baselines \\
+v3.0 & Is one vote per pick too noisy? & 2 or 3 votes per pick & With 2 votes, entropy beats random for the first time. Paired starts later showed a tie on the evaluation set & 2 votes \\
+v3.1 & Revote scores echo the segment's own votes & Out-of-sample scores (5 patient folds) & KL better at every checkpoint, but relabel share unchanged (93\%) & Yes \\
+v3.2 & Entropy relabels without limit & lmu, hybrid ratios, sequential & Relabels drop to 13--18\% of picks, stall removed, ratios within seed noise & lmu \\
+v3.4 & Why does entropy stall? & Aleatoric vs.\ epistemic analysis & Picks have high expert disagreement (0.50 vs.\ 0.34), little epistemic uncertainty & -- \\
+v4.4 & Repeated votes barely change training & Weight segments by votes, label smoothing & Weighting: +3 points for entropy revotes. Smoothing hurt in most cases & Weighting \\
+v4.5 & Picks within a round may be redundant & BADGE (uncertainty + diversity) & No gain over entropy or lmu & No \\
+v4.6 & Does entropy revotes gain from 2 votes per pick? & 2 votes per pick with revotes & Worse in 9 of 10 seeds (rule set before running) & No \\
+\bottomrule
+\end{tabular}
+\end{table*}
+
+\vspace{-4pt}\section{Additional results}
+\label{app:results}
+Table~\ref{tab:baselines} lists the reference models that fix the 0\% and 100\% points of Eq.~\eqref{eq:perf}. Fig.~\ref{fig:differences} shows every paired difference behind the confidence intervals in Sec.~\ref{sec:results}. Fig.~\ref{fig:models} compares the test KL of both models over the budget, and Table~\ref{tab:xgboost} repeats Table~\ref{tab:final} for XGBoost.
+
+\begin{center}
+  \includegraphics[width=0.95\columnwidth]{figures/final_differences_report.pdf}
+  \captionof{figure}{Paired differences in area (percentage points) with 95\% bootstrap intervals over test patients (212) and seeds (5,000 resamples). Filled: the interval excludes 0. Each pair is shown for the area up to 5,569 votes and up to 36,000 votes.}
+  \label{fig:differences}
+\end{center}
+
+\textbf{Macro-F1.} Macro-F1 varies little between versions: at 5,569 votes it ranges from 0.494 to 0.511, and at the end of the runs from 0.506 to 0.515 (Table~\ref{tab:final}). It therefore does not separate the strategies, and we compare them with KL.
+
+\textbf{Error analysis.} Fig.~\ref{fig:errors} splits the test segments into five equal groups by expert disagreement. Test KL rises with disagreement for every model, including the model trained on all votes (0.384 in the most unanimous fifth against 0.468 to 0.495 in the three most ambiguous), so most of the remaining error lies on segments that the experts themselves find ambiguous. 2-vote lmu has a lower KL than random revotes in every fifth (by 0.009 to 0.023), but its advantage is not clearly larger in the most ambiguous fifth (Sec.~\ref{sec:stall}).
+
+\begin{center}
+  \includegraphics[width=\columnwidth]{figures/error_by_disagreement.pdf}
+  \captionof{figure}{Error analysis: test KL by expert disagreement (spline LR). The 1,155 test segments are split into five equal groups by normalized vote entropy, and each point sits at its group's mean. Random revotes and 2-vote lmu: KL averaged over the learning curve up to 5,569 votes and over 10 seeds. Dashed: model trained on all votes.}
   \label{fig:errors}
-\end{figure}
+\end{center}
+
+\begin{center}
+  \captionof{table}{Reference models on the test set. Performance (Eq.~\eqref{eq:perf}) is relative to the same model trained on all votes (weighted), so it is not comparable between models, but KL is. The one-vote result represents the mean over 10 seeds of random single votes.}
+  \label{tab:baselines}
+  \footnotesize
+  \setlength{\tabcolsep}{4pt}
+  \begin{tabular}{@{}lccc@{}}
+    \toprule
+    Reference & KL & Macro-F1 & Perf. \\
+    \midrule
+    Mean label of the pool & 0.877 & 0.112 & 0\% \\
+    One random vote per segment, spline LR & 0.491 & 0.506 & 91.3\% \\
+    All votes, spline LR, unweighted & 0.467 & 0.506 & 97.0\% \\
+    All votes, spline LR, weighted & 0.454 & 0.518 & 100\% \\
+    All votes, XGBoost, unweighted & 0.444 & 0.514 & 99.2\% \\
+    All votes, XGBoost, weighted & 0.441 & 0.514 & 100\% \\
+    \bottomrule
+  \end{tabular}
+\end{center}
+
+\begin{figure*}[t]
+  \centering
+  \includegraphics[width=\textwidth]{figures/final_models_report.pdf}
+    \caption{Test KL of spline LR (dashed) and XGBoost (solid) for four versions, mean over 10 seeds (log scale for votes). Grey lines: each model trained on all votes. Spline LR is better at the start, XGBoost after roughly one vote per segment.}
+  \label{fig:models}
+\end{figure*}
+
+\begin{table*}[t]
+  \centering
+  \caption{Final runs, XGBoost, test set, 10 seeds, as in Table~\ref{tab:final}. Performance is relative to XGBoost trained on all votes (KL 0.441). $\Delta$KL: XGBoost minus spline LR in mean KL over the whole run (negative = XGBoost better), with 95\% CI.}
+  \label{tab:xgboost}
+  \footnotesize
+  \setlength{\tabcolsep}{3pt}
+  \begin{tabular}{@{}lccccccc@{}}
+    \toprule
+    & \multicolumn{3}{c}{Area up to (votes)} & \multicolumn{2}{c}{Votes to} & Perf. & $\Delta$KL vs.\ \\
+    \cmidrule(lr){2-4} \cmidrule(lr){5-6}
+    Version & 5,569 & 11,138 & 36,000 & 90\% & 95\% & end & spline LR \\
+    \midrule
+    1 vote: random, new only   & 79.7 $\pm$ 2.4 & -- & -- & never (3) & never (0) & 88.4 & $+0.018$ ($+0.001$, $+0.036$) \\
+    1 vote: entropy, new only  & 81.7 $\pm$ 2.5 & -- & -- & never (4) & never (0) & 88.4 & $+0.015$ ($-0.002$, $+0.032$) \\
+    1 vote: random, revotes    & 79.7 $\pm$ 2.2 & 86.6 $\pm$ 2.0 & 94.1 $\pm$ 1.2 & 6,660 (10) & 12,959 (10) & 98.4 & $-0.010$ ($-0.025$, $+0.005$) \\
+    1 vote: entropy, revotes   & 82.9 $\pm$ 2.5 & 89.7 $\pm$ 1.8 & 96.8 $\pm$ 0.8 & 4,522 (10) & 7,527 (10) & 100.4 & $-0.015$ ($-0.030$, $-0.001$) \\
+    1 vote: lmu                & 82.0 $\pm$ 2.5 & 88.5 $\pm$ 1.6 & 95.1 $\pm$ 1.0 & 4,942 (10) & 9,918 (10) & 99.5 & $-0.012$ ($-0.027$, $+0.003$) \\
+    2 votes: entropy, new only & 83.9 $\pm$ 3.3 & 89.3 $\pm$ 2.1 & -- & 4,737 (10) & never (3) & 94.1 & $+0.001$ ($-0.014$, $+0.016$) \\
+    \bottomrule
+  \end{tabular}
+\end{table*}
+
+\newpage
+\vspace{-4pt}\section{AI usage}
+We used Claude (Anthropic) as a writing and planning assistant to structure the project plan, interpret our supervisor's feedback, outline the report, and draft and revise its text and LaTeX. We used Claude Code to write and refactor parts of the code, including the simulation scripts, the figure notebook and checks that the reported numbers match the saved results. Gemini (Google) and Perplexity were used for help with code and for finding related literature. All experimental choices were made by the group, every result comes from our own code and runs, and we checked all AI-written text and code against the results before including it.
 
 \end{document}
