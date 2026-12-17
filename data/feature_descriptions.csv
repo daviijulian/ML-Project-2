@@ -1,0 +1,95 @@
+name,group,window,description
+eeg_logpow_delta1,A1_spectral,c10,"log10 absolute power 0.5-2 Hz (µV²), median over channels"
+eeg_logpow_delta2,A1_spectral,c10,"log10 absolute power 2-4 Hz (µV²), median over channels"
+eeg_logpow_theta,A1_spectral,c10,"log10 absolute power 4-8 Hz (µV²), median over channels"
+eeg_logpow_alpha,A1_spectral,c10,"log10 absolute power 8-13 Hz (µV²), median over channels"
+eeg_logpow_beta,A1_spectral,c10,"log10 absolute power 13-20 Hz (µV²), median over channels"
+eeg_relpow_delta1,A1_spectral,c10,"relative power 0.5-2 Hz / 0.5-20 Hz, median over channels"
+eeg_relpow_delta2,A1_spectral,c10,"relative power 2-4 Hz / 0.5-20 Hz, median over channels"
+eeg_relpow_theta,A1_spectral,c10,"relative power 4-8 Hz / 0.5-20 Hz, median over channels"
+eeg_relpow_alpha,A1_spectral,c10,"relative power 8-13 Hz / 0.5-20 Hz, median over channels"
+eeg_relpow_beta,A1_spectral,c10,"relative power 13-20 Hz / 0.5-20 Hz, median over channels"
+eeg_logpow_total,A1_spectral,c10,"log10 power 0.5-20 Hz, median over channels"
+eeg_ratio_delta_alpha,A1_spectral,c10,"log10 delta(0.5-4)/alpha power, median over channels"
+eeg_ratio_theta_alpha,A1_spectral,c10,"log10 theta/alpha power, median over channels"
+eeg_ratio_slow_fast,A1_spectral,c10,"log10 (delta+theta)/(alpha+beta), median over channels"
+eeg_peak_freq,A1_spectral,c10,"frequency of max power in 0.5-20 Hz (Hz), median over channels"
+eeg_sef90,A1_spectral,c10,"spectral edge frequency 90% of 0.5-40 Hz power (Hz), median"
+eeg_sef95,A1_spectral,c10,"spectral edge frequency 95% of 0.5-40 Hz power (Hz), median"
+eeg_spectral_entropy,A1_spectral,c10,"normalised Shannon entropy of 0.5-20 Hz PSD (0-1), median"
+eeg_aperiodic_slope,A1_spectral,c20,slope of log10 PSD vs log10 f over 1-20 Hz (4 s Welch); more negative = steeper 1/f; median over channels
+eeg_log_rms,A2_amplitude,c10,log10 RMS amplitude (µV)
+eeg_log_ptp,A2_amplitude,c10,log10 peak-to-peak amplitude (µV)
+eeg_kurtosis_median,A2_amplitude,c10,"excess kurtosis, median over channels"
+eeg_kurtosis_max,A2_amplitude,c10,"excess kurtosis, max over channels (focal sharp activity)"
+eeg_abs_skew,A2_amplitude,c10,absolute skewness
+eeg_log_line_length,A2_amplitude,c10,log10 line length = mean |dx| per second (µV/s)
+eeg_hjorth_mobility,A2_amplitude,c10,Hjorth mobility expressed in Hz (sqrt(var dx/var x)·fs/2π)
+eeg_hjorth_complexity,A2_amplitude,c10,Hjorth complexity (mobility of dx / mobility of x)
+eeg_zero_cross_rate,A2_amplitude,c10,zero crossings per second
+eeg_log_tkeo,A2_amplitude,c10,log10 mean Teager-Kaiser energy x²[n]-x[n-1]x[n+1]
+eeg_acf_peak_median,A3_periodicity,c20,"height of largest autocorrelation peak at lags 0.3-4 s of the smoothed line-length series (0 if no peak), median over channels"
+eeg_acf_peak_max,A3_periodicity,c20,"same as acf_peak_median, max over channels"
+eeg_acf_peak_lag,A3_periodicity,c20,"lag (s) of the earliest ACF peak within 90% of the highest peak, in the channel with the highest peak (~ discharge period); NaN if no channel has a peak"
+eeg_delta_peak_prom_median,A3_periodicity,c20,"max height of log10 PSD above the aperiodic fit in 0.5-4 Hz (rhythmic delta -> sharp peak), median over channels"
+eeg_delta_peak_prom_max,A3_periodicity,c20,"same, max over channels"
+eeg_harmonic_prom,A3_periodicity,c20,"mean height above aperiodic fit at 2x and 3x the 0.5-4 Hz peak frequency (periodic discharges -> harmonics), median over channels"
+eeg_discharge_rate_median,A3_periodicity,c20,"rate (/s) of sharp transients detected as peaks of the smoothed TKEO (> max(median+5·MAD, 3·median), >= 0.3 s apart), median over channels"
+eeg_discharge_rate_max,A3_periodicity,c20,"same, max over channels (focal discharges)"
+eeg_discharge_iei_cv,A3_periodicity,c20,"robust coefficient of variation (1.4826·MAD/median) of inter-discharge intervals (low = periodic), median over channels with >= 3 discharges; NaN if none"
+eeg_region_logpow_LL,A4_spatial,c10,"log10 0.5-20 Hz power, median over LL chain"
+eeg_region_logpow_LP,A4_spatial,c10,"log10 0.5-20 Hz power, median over LP chain"
+eeg_region_logpow_RP,A4_spatial,c10,"log10 0.5-20 Hz power, median over RP chain"
+eeg_region_logpow_RL,A4_spatial,c10,"log10 0.5-20 Hz power, median over RL chain"
+eeg_region_reldelta_LL,A4_spatial,c10,"relative delta (0.5-4 Hz) power, median over LL chain"
+eeg_region_reldelta_LP,A4_spatial,c10,"relative delta (0.5-4 Hz) power, median over LP chain"
+eeg_region_reldelta_RP,A4_spatial,c10,"relative delta (0.5-4 Hz) power, median over RP chain"
+eeg_region_reldelta_RL,A4_spatial,c10,"relative delta (0.5-4 Hz) power, median over RL chain"
+eeg_asym_lat_delta,A4_spatial,c10,"|L-R|/(L+R) of delta power, LL vs RL (region medians)"
+eeg_asym_para_delta,A4_spatial,c10,"|L-R|/(L+R) of delta power, LP vs RP (region medians)"
+eeg_asym_lat_theta,A4_spatial,c10,"|L-R|/(L+R) of theta power, LL vs RL (region medians)"
+eeg_asym_para_theta,A4_spatial,c10,"|L-R|/(L+R) of theta power, LP vs RP (region medians)"
+eeg_asym_lat_fast,A4_spatial,c10,"|L-R|/(L+R) of alpha+beta power, LL vs RL (region medians)"
+eeg_asym_para_fast,A4_spatial,c10,"|L-R|/(L+R) of alpha+beta power, LP vs RP (region medians)"
+eeg_asym_lat_ll,A4_spatial,c10,"|L-R|/(L+R) of line length, LL vs RL (region medians)"
+eeg_asym_para_ll,A4_spatial,c10,"|L-R|/(L+R) of line length, LP vs RP (region medians)"
+eeg_asym_hemi_acf,A4_spatial,c20,"|L-R|/(L+R) of mean ACF peak height, left (LL+LP) vs right (RL+RP)"
+eeg_coh_interhemi_delta,A4_spatial,c20,"magnitude-squared coherence 0.5-4 Hz between homologous left/right channels, mean over 8 pairs"
+eeg_corr_interhemi,A4_spatial,c10,"Pearson correlation of homologous left/right channels, mean of 8 pairs"
+eeg_corr_mean_abs,A4_spatial,c10,mean |Pearson r| over all pairs of the 18 bipolar channels
+eeg_focality_delta,A4_spatial,c10,log10 max/median channel delta power
+eeg_focality_ll,A4_spatial,c10,log10 max/median channel line length
+eeg_evo_logpow_slope,A5_evolution,w50,slope of block log10 power (per 10 s block)
+eeg_evo_logpow_range,A5_evolution,w50,max-min of block log10 power
+eeg_evo_peakfreq_slope,A5_evolution,w50,slope of block peak frequency (Hz per block)
+eeg_evo_peakfreq_range,A5_evolution,w50,max-min of block peak frequency (Hz)
+eeg_evo_ll_slope,A5_evolution,w50,slope of block log10 line length
+eeg_evo_ll_range,A5_evolution,w50,max-min of block log10 line length
+eeg_ctx_logpow_ratio,A5_evolution,w50,log10 power of central 10 s / mean power of outer 2x20 s
+eeg_ctx_ll_ratio,A5_evolution,w50,log10 line length of central 10 s / mean of outer 2x20 s
+eeg_perm_entropy,A6_complexity,c10,"normalised permutation entropy (order 3, delay 2), median"
+eeg_higuchi_fd,A6_complexity,c10,"Higuchi fractal dimension (kmax 10), median"
+eeg_hf_relpow,A7_quality,c10,"power 20-40 Hz / 0.5-40 Hz (EMG/muscle), median over channels"
+eeg_n_flat_channels,A7_quality,w50,number of referential EEG channels with SD < 1.0 µV or all NaN
+eeg_nan_frac,A7_quality,w50,fraction of NaN samples in the raw 19-channel window
+eeg_extreme_frac,A7_quality,w50,fraction of filtered bipolar samples with |x| > 500 µV
+spect_logpow_median,B_spectrogram,s600,median over time of log10 total 0.5-20 Hz power
+spect_ctr_delta1,B_spectrogram,s600,log10 centre (10 s) / 10-min median of 0.5-2 Hz power
+spect_ctr_delta2,B_spectrogram,s600,log10 centre (10 s) / 10-min median of 2-4 Hz power
+spect_ctr_theta,B_spectrogram,s600,log10 centre (10 s) / 10-min median of 4-8 Hz power
+spect_ctr_alpha,B_spectrogram,s600,log10 centre (10 s) / 10-min median of 8-13 Hz power
+spect_ctr_beta,B_spectrogram,s600,log10 centre (10 s) / 10-min median of 13-20 Hz power
+spect_ctr_total,B_spectrogram,s600,log10 centre (10 s) / 10-min median of total power
+spect_logpow_std,B_spectrogram,s600,SD over time of log10 total power
+spect_logpow_p90_p10,B_spectrogram,s600,90th - 10th percentile over time of log10 total power
+spect_logpow_slope,B_spectrogram,s600,linear trend of log10 total power (per minute)
+spect_reldelta_std,B_spectrogram,s600,SD over time of relative delta (0.5-4 Hz) power
+spect_reldelta_slope,B_spectrogram,s600,linear trend of relative delta power (per minute)
+spect_evo_peakfreq_range,B_spectrogram,s600,max-min over ten 1-min blocks of peak frequency (Hz)
+spect_evo_logpow_range,B_spectrogram,s600,max-min over ten 1-min blocks of mean log10 power
+spect_peakfreq_median,B_spectrogram,s600,median over time bins of peak frequency (Hz)
+spect_entropy_median,B_spectrogram,s600,median over time bins of normalised spectral entropy
+spect_stability,B_spectrogram,s600,median correlation of log spectra (4 regions) between consecutive 2 s bins (high = stationary)
+spect_asym_delta,B_spectrogram,s600,"median over time of |L-R|/(L+R) delta power, mean of LL/RL and LP/RP"
+spect_asym_total,B_spectrogram,s600,"median over time of |L-R|/(L+R) total power, mean of LL/RL and LP/RP"
+spect_nan_frac,B_spectrogram,s600,fraction of NaN values in the 10-min spectrogram window
