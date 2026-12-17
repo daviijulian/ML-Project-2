@@ -56,6 +56,7 @@ class SplineLogisticRegression:
     """
 
     def __init__(self, n_knots=5, C=1.0, max_iter=5000):
+        """n_knots: knots per feature. C: inverse strength of the L2 penalty."""
         self.n_knots = n_knots
         self.C = C
         self.max_iter = max_iter
@@ -63,6 +64,7 @@ class SplineLogisticRegression:
         self.spline_is_fixed = False
 
     def _make_spline(self, X):
+        """Cubic splines fitted on the features X."""
         # Knots sit at quantiles, and values outside the fitted range are held constant.
         spline = SplineTransformer(n_knots=self.n_knots, degree=3, knots="quantile",
                                    extrapolation="constant")
@@ -75,6 +77,7 @@ class SplineLogisticRegression:
         return self
 
     def fit(self, X, y, sample_weight=None):
+        """Train on vote shares y; sample_weight is one weight per segment."""
         if not self.spline_is_fixed:
             self.spline = self._make_spline(X)
         X_expanded, classes, weights = expand_soft_labels(self.spline.transform(X), y, sample_weight)
@@ -88,6 +91,7 @@ class SplineLogisticRegression:
         return np.column_stack([phi, np.ones(len(phi))])
 
     def predict_proba(self, X):
+        """Class probabilities, shape (n_segments, 6)."""
         raw = self.model.predict_proba(self.spline.transform(X))
         # A small labeled set may miss a class, so fill the full 6-class layout.
         proba = np.zeros((len(X), len(CLASS_NAMES)))
@@ -113,6 +117,7 @@ class SoftLabelXGBoost:
     def __init__(self, n_estimators=700, learning_rate=0.03, max_depth=4, min_child_weight=5,
                  subsample=0.85, colsample_bytree=0.5, reg_lambda=0.1,
                  random_state=RANDOM_STATE, n_jobs=1):
+        """Store the settings; the names are those of XGBClassifier."""
         self.n_estimators = n_estimators
         self.params = {
             "objective": "multi:softprob",
@@ -128,12 +133,14 @@ class SoftLabelXGBoost:
         }
 
     def fit(self, X, y, sample_weight=None):
+        """Train on vote shares y; sample_weight is one weight per segment."""
         X_expanded, classes, weights = expand_soft_labels(X, y, sample_weight)
         data = xgb.DMatrix(X_expanded, label=classes, weight=weights, nthread=self.params["nthread"])
         self.model = xgb.train(self.params, data, num_boost_round=self.n_estimators)
         return self
 
     def predict_proba(self, X):
+        """Class probabilities, shape (n_segments, 6)."""
         return self.model.predict(xgb.DMatrix(X, nthread=self.params["nthread"]))
 
 
@@ -149,16 +156,19 @@ class SoftLabelRandomForest:
 
     def __init__(self, n_estimators=500, min_samples_leaf=5, max_features=0.5,
                  random_state=RANDOM_STATE, n_jobs=-1):
+        """Store the settings; the names are those of RandomForestClassifier."""
         self.forest = RandomForestClassifier(
             n_estimators=n_estimators, min_samples_leaf=min_samples_leaf,
             max_features=max_features, random_state=random_state, n_jobs=n_jobs)
 
     def fit(self, X, y):
+        """Train on vote shares y."""
         X_expanded, classes, weights = expand_soft_labels(X, y)
         self.forest.fit(X_expanded, classes, sample_weight=weights)
         return self
 
     def predict_proba(self, X):
+        """Class probabilities, shape (n_segments, 6)."""
         raw = self.forest.predict_proba(X)
         # A small labeled set may miss a class, so fill the full 6-class layout.
         proba = np.zeros((len(X), len(CLASS_NAMES)))

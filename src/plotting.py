@@ -36,6 +36,7 @@ def plot_curve(ax, runs, column, strategy, allow_revote, label, xmax, soft=False
 
 
 def clean_axes(ax):
+    """Light grid behind the data, no top and right border."""
     ax.grid(color="#e5e5e5")
     ax.set_axisbelow(True)
     ax.spines[["top", "right"]].set_visible(False)

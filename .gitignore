@@ -1,6 +1,10 @@
-# data (Kaggle rules: don't redistribute)
+# Local copy of the supervisor's folder; the files the code needs are in data/
 HMSdata_prepared/
-data/
+
+# Raw HMS files from Kaggle (EEG and spectrograms): far too large for git
+*.parquet
+train_eegs/
+train_spectrograms/
 
 # Python / Jupyter
 __pycache__/

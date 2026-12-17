@@ -1,4 +1,4 @@
-"""Active learning runs for notebooks/ALv4.ipynb: paired starts and a record of every segment's votes.
+"""Active learning runs for notebooks/development/ALv4.ipynb: paired starts and a record of every segment's votes.
 
 Practice split, spline LR, 20% start (1,109 votes), 10 seeds. The settings are
 those of al_runs.py, with two changes:
@@ -83,6 +83,7 @@ def one_run(data, version, settings, seed, budget=None):
     revealed = []
 
     def on_pick(round_, model, pool, chosen):
+        """Record the votes per segment before the first pick and after every pick."""
         if not revealed:
             revealed.append(pool.n_revealed.astype(np.uint8))
         after = pool.n_revealed.copy()
@@ -102,6 +103,7 @@ def one_run(data, version, settings, seed, budget=None):
 
 
 def main(set_name):
+    """Run one set of versions for all seeds and save the curves and votes per segment."""
     out_csv = PROJECT_DIR / "results" / f"al_v4_{set_name}_spline_lr.csv"
     out_npz = PROJECT_DIR / "results" / f"al_segments_{set_name}.npz"
     for path in (out_csv, out_npz):
@@ -113,6 +115,7 @@ def main(set_name):
     jobs = [(version, settings, seed) for version, settings in versions for seed in SEEDS]
 
     def job(version, settings, seed):
+        """One run, labeled with its version and seed."""
         return version, seed, *one_run(data, version, settings, seed)
 
     started, curves, records = time.time(), [], {}

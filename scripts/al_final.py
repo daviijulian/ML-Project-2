@@ -1,6 +1,6 @@
 """Final active learning runs: all of train_pool as the pool, scored on the test set.
 
-The settings were chosen on the practice split (notebooks/ALv2 to ALv4) and are
+The settings were chosen on the practice split (notebooks/development/ALv2 to ALv4) and are
 frozen here; nothing is tuned on these results. Sizes are those of the practice
 split times 5,569 / 4,457, so a round is the same share of the pool:
 - start: 1,386 votes; rounds of 348 votes, then 750 once the votes used reach
@@ -72,12 +72,14 @@ def load_final_split():
 
 
 def model_maker(model_name, X_pool):
+    """A function seed -> new model. Spline LR places its knots once, on the features of the whole pool."""
     if model_name == "spline_lr":
         return lambda seed: SplineLogisticRegression().fit_spline(X_pool)
     return lambda seed: SoftLabelXGBoost(random_state=seed)
 
 
 def one_run(data, model_name, version, seed, budget=None):
+    """Run one version with one seed. Returns the learning curve and the votes per segment after every round."""
     strategy, allow_revote, votes_per_pick, oos, weight = VERSIONS[version]
     X_pool, X_test = data[model_name]
     votes = data["votes"]
@@ -85,6 +87,7 @@ def one_run(data, model_name, version, seed, budget=None):
     revealed = []
 
     def on_pick(round_, model, pool, chosen):
+        """Record the votes per segment before the first pick and after every pick."""
         if not revealed:
             revealed.append(pool.n_revealed.astype(np.uint8))
         after = pool.n_revealed.copy()
@@ -115,6 +118,7 @@ def reference(data, model_name):
 
 
 def main(model_name):
+    """Run all versions and seeds of one model in parallel and save the three result files."""
     base = PROJECT_DIR / "results" / f"al_final_{model_name}"
     outputs = [Path(f"{base}{end}") for end in (".csv", "_reference.csv", "_segments.npz")]
     for path in outputs:
@@ -127,6 +131,7 @@ def main(model_name):
         [(version, seed) for version in versions for seed in seeds]
 
     def job(version, seed):
+        """One run, labeled with its version and seed."""
         return version, seed, *one_run(data, model_name, version, seed)
 
     started, curves, records = time.time(), [], {}

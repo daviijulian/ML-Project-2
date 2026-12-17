@@ -1,4 +1,4 @@
-"""Main active learning runs on the practice split (see notebooks/ALv2.ipynb and ALv3.ipynb).
+"""Main active learning runs on the practice split (see notebooks/development/ALv2.ipynb and ALv3.ipynb).
 
 Every pick reveals one vote (hard labels) or a few votes (soft labels). Runs
 every strategy, with and without revotes, from a 20% and a 5% start, for 10
@@ -75,6 +75,7 @@ def load_practice_split():
 
 
 def main(model_name, votes_per_pick=1, oos_folds=None, strategies=None, tag="", start_in_votes=False):
+    """Run every strategy, start size and seed in parallel and save the learning curves."""
     data = load_practice_split()
     X_pool, X_eval, X_test = data[model_name]
     if model_name == "spline_lr":
@@ -84,6 +85,7 @@ def main(model_name, votes_per_pick=1, oos_folds=None, strategies=None, tag="", 
     budget = int(data["votes"].sum() * BUDGET_SHARE)
 
     def one_run(strategy, allow_revote, start, seed):
+        """One simulation run, labeled with its settings."""
         # N counts segments, so divide the votes per round by the votes per pick
         start_size = STARTS[start] // votes_per_pick if start_in_votes else STARTS[start]
         result = run_simulation(make_model, X_pool, data["votes"], X_eval, data["y_eval"], strategy, allow_revote,

@@ -29,6 +29,7 @@ RANGES = {"early": 5569, "middle": 2 * 5569, "whole": 36000}  # from the start t
 
 
 def one_run(data, model_name, version, seed, record, saved_kl):
+    """Rebuild every round of one run and average each test segment's KL over the learning curve."""
     X_pool, X_test = data[model_name]
     make_model = model_maker(model_name, X_pool)
     pool = VotePool(data["votes"], seed)

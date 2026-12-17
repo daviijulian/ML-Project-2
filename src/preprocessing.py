@@ -43,6 +43,7 @@ class Preprocessor:
     """Median imputation, Yeo-Johnson on skewed features, then standardization."""
 
     def fit(self, X):
+        """Learn the medians, the skewed columns with their transform, and the scaling from X."""
         self.imputer = SimpleImputer(strategy="median").set_output(transform="pandas")
         X_imputed = self.imputer.fit_transform(X)
 
@@ -57,6 +58,7 @@ class Preprocessor:
         return self
 
     def transform(self, X):
+        """Apply the fitted steps to X; returns a DataFrame with the same columns."""
         X_imputed = self.imputer.transform(X)
         X_power = X_imputed.copy()
         if self.skewed_cols:

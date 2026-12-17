@@ -48,6 +48,7 @@ class VotePool:
     """
 
     def __init__(self, vote_counts, seed):
+        """Hide all votes; they are revealed one by one in an order set by the seed."""
         vote_counts = np.asarray(vote_counts)
         votes = expand_votes(vote_counts, seed)
         self._labels = votes["label"].to_numpy()
@@ -132,6 +133,7 @@ STRATEGIES = {
 
 
 def _rows(X, positions):
+    """The rows at these positions, for a DataFrame or an array."""
     return X.iloc[positions] if hasattr(X, "iloc") else X[positions]
 
 
@@ -358,6 +360,7 @@ LABEL_AWARE_STRATEGIES = ["lmu", "hybrid_<r>", "sequential", "sequential_random"
 
 
 def is_label_aware(name):
+    """Whether a strategy name is one of LABEL_AWARE_STRATEGIES (a hybrid share must lie in 0-1)."""
     if name in ("lmu", "sequential", "sequential_random"):
         return True
     if name.startswith("hybrid_"):
@@ -374,6 +377,7 @@ def relabel_share(name):
 
 
 def _select_split(name, model, N, pool, X, candidates, rng, oos):
+    """Pick N candidates for a split strategy: relabels ranked by lmu, new segments by entropy."""
     is_labeled = pool.n_revealed[candidates] > 0
     relabel, new = candidates[is_labeled], candidates[~is_labeled]
 

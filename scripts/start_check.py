@@ -27,6 +27,7 @@ DRAWS = range(1000, 1200)  # not the seeds of the active learning runs
 
 
 def one_draw(data, seed):
+    """Train the first model on one random draw, with 1 and with 2 votes per segment."""
     X_pool, X_eval, X_test = data["spline_lr"]
     segments = np.random.default_rng([seed, 1]).choice(len(X_pool), 1109, replace=False)
     rows = []

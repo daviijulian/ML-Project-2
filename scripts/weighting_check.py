@@ -1,4 +1,4 @@
-"""Quick check of label weighting and smoothing, before any active learning run (notebooks/ALv4.ipynb, step 4).
+"""Quick check of label weighting and smoothing, before any active learning run (notebooks/development/ALv4.ipynb, step 4).
 
 Only the training step changes; the segments and votes are fixed:
 - full pool:  every vote of every segment (once; about 13 votes per segment).
@@ -40,6 +40,7 @@ def reveal(votes, seed, n_per_segment):
 
 
 def score(data, test_case, seed, counts):
+    """KL on the evaluation and test sets for one labeled set, for every weighting and smoothing option."""
     X_pool, X_eval, X_test = data["spline_lr"]
     labeled = np.flatnonzero(counts.sum(axis=1))
     rows = []

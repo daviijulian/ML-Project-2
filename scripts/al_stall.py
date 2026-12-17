@@ -1,4 +1,4 @@
-"""Why do entropy revotes stall? Splits the uncertainty of every pick in two (see notebooks/ALv3.ipynb, step 4).
+"""Why do entropy revotes stall? Splits the uncertainty of every pick in two (see notebooks/development/ALv3.ipynb, step 4).
 
 Reruns entropy and random revotes (spline LR, 20% start, 3 seeds) on the
 practice split and, for every chosen segment, records:
@@ -49,6 +49,7 @@ def entropy(p):
 
 
 def one_run(strategy, seed, data):
+    """Rerun one strategy and seed, and record the uncertainty of every pick."""
     X_pool, X_eval, _ = data["spline_lr"]
     votes = data["votes"]
     true_shares = votes / votes.sum(axis=1, keepdims=True)
@@ -57,6 +58,7 @@ def one_run(strategy, seed, data):
     picks = []
 
     def on_pick(round_, model, pool, chosen):
+        """Split the uncertainty of this round's picks with bootstrap models."""
         segments, shares = pool.soft_labels()
         X_chosen = X_pool.iloc[chosen]
         boot = []
@@ -82,6 +84,7 @@ def one_run(strategy, seed, data):
 
 
 def main():
+    """Run both strategies for all seeds and save the curves and the picks."""
     data = load_practice_split()
     started = time.time()
     jobs = [(s, seed) for s in STRATEGIES for seed in SEEDS]
